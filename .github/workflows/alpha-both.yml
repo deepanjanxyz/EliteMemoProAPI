@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out the companion
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check out Elite Memo Pro from its branch
         run: |
