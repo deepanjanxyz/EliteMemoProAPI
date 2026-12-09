@@ -55,7 +55,11 @@ class WebUiServer(
     fun stop() {
         running = false
         sessions.clear()
-        runCatching { socket?.close() }
+        try {
+            socket?.close()
+        } catch (exception: IOException) {
+            // Closing an already closed socket is expected.
+        }
         socket = null
     }
 
