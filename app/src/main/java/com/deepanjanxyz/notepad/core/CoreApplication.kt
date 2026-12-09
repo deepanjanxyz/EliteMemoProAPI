@@ -4,6 +4,8 @@ import android.app.Application
 import com.deepanjanxyz.notepad.core.ipc.BridgeSessionRegistry
 import com.deepanjanxyz.notepad.core.ipc.CallerCertificateVerifier
 import com.deepanjanxyz.notepad.core.ipc.ReleaseInstaller
+import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.webui.WebUiServer
 
 class CoreApplication : Application() {
     val container: CoreContainer by lazy { CoreContainer(this) }
@@ -13,4 +15,6 @@ class CoreContainer(application: Application) {
     val callerCertificateVerifier = CallerCertificateVerifier(application)
     val bridgeSessions = BridgeSessionRegistry()
     val releaseInstaller = ReleaseInstaller(application)
+    val webNotes = WebNoteStore()
+    val webServer = WebUiServer(application, webNotes)
 }
