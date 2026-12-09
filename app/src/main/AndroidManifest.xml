@@ -26,9 +26,12 @@
             </intent-filter>
         </activity>
 
+        <!-- No android:permission here on purpose: a signature permission would force
+             Elite Memo Pro to declare a permission of its own, and it must stay
+             permission-free. Every call is verified in code instead - the caller's package
+             and signing certificate are checked on each binder call. -->
         <service
             android:name=".ipc.CoreBridgeService"
-            android:permission="com.deepanjanxyz.notepad.core.permission.BIND_CORE"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.deepanjanxyz.notepad.core.BIND_CORE" />
