@@ -14,6 +14,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -35,6 +36,7 @@ class CoreBridgeService : Service() {
     private lateinit var releaseInstaller: ReleaseInstaller
     private lateinit var webNotes: WebNoteStore
     private lateinit var webServer: WebUiServer
+    private lateinit var webCredentials: WebUiCredentials
     private val networkExecutor = NetworkCapabilityExecutor()
 
     private val binder = object : ICoreBridge.Stub() {
@@ -85,14 +87,62 @@ class CoreBridgeService : Service() {
             val payload = runCatching { JSONObject(payloadJson.orEmpty()) }.getOrElse { JSONObject() }
             when (payload.optString("action")) {
                 ACTION_SHARE -> {
+                    val problem = configure(payload)
+                    if (problem != null) {
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(problem)
+                        )
+                        return
+                    }
                     webNotes.replaceAll(payload.optString("notes"))
                     webNotes.editEnabled = true
-                    val url = if (webServer.isRunning) webServer.address() else webServer.start()
+                    val started = runCatching {
+                        if (webServer.isRunning) webServer.address() else webServer.start()
+                    }
+                    val url = started.getOrNull()
+                    if (url == null) {
+                        val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(reason)
+                        )
+                        return
+                    }
                     replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(url))
                 }
 
                 ACTION_START -> {
-                    val url = webServer.start()
+                    val problem = configure(payload)
+                    if (problem != null) {
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(problem)
+                        )
+                        return
+                    }
+                    val started = runCatching { webServer.start() }
+                    val url = started.getOrNull()
+                    if (url == null) {
+                        val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(reason)
+                        )
+                        return
+                    }
                     replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(url))
                 }
 
@@ -238,6 +288,7 @@ class CoreBridgeService : Service() {
         releaseInstaller = container.releaseInstaller
         webNotes = container.webNotes
         webServer = container.webServer
+        webCredentials = container.webCredentials
     }
 
     override fun onBind(intent: Intent?): IBinder? =
@@ -280,6 +331,32 @@ class CoreBridgeService : Service() {
             android.util.Log.w(TAG, "The connected Pro client is no longer available.")
         }
     }
+
+    private fun configure(payload: JSONObject): String? {
+        val port = payload.optInt("port", 0)
+        if (port != 0) {
+            if (port < WebUiCredentials.MIN_PORT || port > WebUiCredentials.MAX_PORT) {
+                return "Choose a port between ${WebUiCredentials.MIN_PORT} and " +
+                    "${WebUiCredentials.MAX_PORT}."
+            }
+            webCredentials.setPort(port)
+        }
+        val password = payload.optString("password")
+        if (password.isNotEmpty()) {
+            if (password.length < WebUiCredentials.MIN_PASSWORD_LENGTH) {
+                return "The password needs at least " +
+                    "${WebUiCredentials.MIN_PASSWORD_LENGTH} characters."
+            }
+            webCredentials.setPassword(password)
+        }
+        if (!webCredentials.hasPassword()) {
+            return "Set a password before sharing your notes."
+        }
+        return null
+    }
+
+    private fun errorPayload(message: String): String =
+        JSONObject().put("error", message).toString()
 
     private fun statusPayload(url: String): String =
         JSONObject().put("url", url).put("notes", webNotes.size).toString()

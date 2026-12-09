@@ -5,6 +5,7 @@ import com.deepanjanxyz.notepad.core.ipc.BridgeSessionRegistry
 import com.deepanjanxyz.notepad.core.ipc.CallerCertificateVerifier
 import com.deepanjanxyz.notepad.core.ipc.ReleaseInstaller
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
 
 class CoreApplication : Application() {
@@ -16,5 +17,6 @@ class CoreContainer(application: Application) {
     val bridgeSessions = BridgeSessionRegistry()
     val releaseInstaller = ReleaseInstaller(application)
     val webNotes = WebNoteStore()
-    val webServer = WebUiServer(application, webNotes)
+    val webCredentials = WebUiCredentials(application)
+    val webServer = WebUiServer(application, webNotes, webCredentials)
 }
