@@ -29,6 +29,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Read the alpha version
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read versionName from app/build.gradle.kts."
+            exit 1
+          fi
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Alpha version: $VERSION"
+
       - name: Build both release APKs
         run: |
           set -euo pipefail
@@ -74,8 +85,8 @@ jobs:
             echo "::error::A release APK is missing (companion=$COMPANION pro=$PRO)."
             exit 1
           fi
-          sign_one "$COMPANION" "elite-memo-pro-api-alpha01-universal.apk"
-          sign_one "$PRO" "elite-memo-pro-alpha01-universal.apk"
+          sign_one "$COMPANION" "elite-memo-pro-api-${APP_VERSION}-universal.apk"
+          sign_one "$PRO" "elite-memo-pro-${APP_VERSION}-universal.apk"
           shred -u -f "$KEYSTORE" || rm -f "$KEYSTORE"
 
       - name: Publish the alpha release
@@ -83,16 +94,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v0.1-alpha01"
+          TAG="v0.1-${APP_VERSION}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            TAG="v0.1-alpha01-r${GITHUB_RUN_NUMBER}"
+            echo "::error::Release $TAG already exists; bump versionName before building."
+            exit 1
           fi
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Alpha 0.1 — both apps" \
+            --title "Alpha ${APP_VERSION} — both apps" \
             --notes "Elite Memo Pro (alpha01) and its companion API app, built from source and signed with the release keystore. Install the companion first, then Elite Memo Pro; both carry the same certificate." \
-            out/elite-memo-pro-alpha01-universal.apk \
-            out/elite-memo-pro-api-alpha01-universal.apk
+            "out/elite-memo-pro-${APP_VERSION}-universal.apk" \
+            "out/elite-memo-pro-api-${APP_VERSION}-universal.apk"
 
       - name: Keep the signed APKs as artifacts too
         uses: actions/upload-artifact@v4
