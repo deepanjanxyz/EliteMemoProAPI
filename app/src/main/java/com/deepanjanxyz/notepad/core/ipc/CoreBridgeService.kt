@@ -8,6 +8,7 @@ import android.os.RemoteException
 import com.deepanjanxyz.notepad.core.CoreApplication
 import com.deepanjanxyz.notepad.core.domain.ipc.NetworkCapabilityPolicy
 import com.deepanjanxyz.notepad.core.domain.ipc.NetworkRequest
+import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INSTALL
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INVALID_REQUEST
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
@@ -27,6 +28,7 @@ class CoreBridgeService : Service() {
     private val requestSlots = Semaphore(MAX_CONCURRENT_REQUESTS)
     private lateinit var callerVerifier: CallerCertificateVerifier
     private lateinit var sessions: BridgeSessionRegistry
+    private lateinit var releaseInstaller: ReleaseInstaller
     private val networkExecutor = NetworkCapabilityExecutor()
 
     private val binder = object : ICoreBridge.Stub() {
@@ -112,6 +114,53 @@ class CoreBridgeService : Service() {
                 }
             }
         }
+
+        override fun installRelease(
+            sessionId: String?,
+            requestId: String?,
+            apkUrl: String?,
+            versionLabel: String?
+        ) {
+            val callerUid = Binder.getCallingUid()
+            val identity = verifyCaller(callerUid)
+            val validSessionId = requireNotNull(sessionId) { "A session ID is required." }
+            val session = sessions.find(validSessionId, callerUid, identity)
+                ?: throw SecurityException("No active session for this caller.")
+            val validRequestId = requireNotNull(requestId) { "A request ID is required." }
+            val validUrl = requireNotNull(apkUrl) { "An APK URL is required." }
+            val validLabel = requireNotNull(versionLabel) { "A version label is required." }
+            if (!requestSlots.tryAcquire()) {
+                notifyError(session, validRequestId, ERROR_NETWORK, "Too many active requests.")
+                return
+            }
+
+            serviceScope.launch {
+                try {
+                    releaseInstaller.install(validUrl, validLabel)
+                    session.callback.onInstallPrompted(validRequestId, validLabel)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: IllegalArgumentException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INVALID_REQUEST,
+                        exception.message ?: "Invalid install request."
+                    )
+                } catch (exception: IOException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        "The release could not be downloaded."
+                    )
+                } catch (exception: RemoteException) {
+                    android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+                } finally {
+                    requestSlots.release()
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -119,6 +168,7 @@ class CoreBridgeService : Service() {
         val container = (application as CoreApplication).container
         callerVerifier = container.callerCertificateVerifier
         sessions = container.bridgeSessions
+        releaseInstaller = container.releaseInstaller
     }
 
     override fun onBind(intent: Intent?): IBinder? =
