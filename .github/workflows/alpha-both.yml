@@ -55,11 +55,12 @@ jobs:
           sign_one() {
             local unsigned="$1" target="$2"
             "$BUILD_TOOLS/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+            KS_PASS="$KEYSTORE_PASSWORD" KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
             "$BUILD_TOOLS/apksigner" sign \
               --ks "$KEYSTORE" \
               --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass "pass:$KEYSTORE_PASSWORD" \
-              --key-pass "pass:${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
+              --ks-pass env:KS_PASS \
+              --key-pass env:KEY_PASS \
               --out "out/$target" "$RUNNER_TEMP/aligned.apk"
             "$BUILD_TOOLS/apksigner" verify --print-certs "out/$target" \
               | grep -E "SHA-256 digest" | head -1 | sed "s|^|$target |"
