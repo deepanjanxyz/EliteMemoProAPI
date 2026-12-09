@@ -34,6 +34,12 @@ fun CoreApp(viewModel: CoreViewModel) {
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                Text(
+                    "Release downloads and the system install prompt are handled here, " +
+                        "so Elite Memo Pro keeps its permission-free manifest.",
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium
+                )
             } else {
                 Text(
                     "Waiting for a verified Elite Memo Pro connection.",

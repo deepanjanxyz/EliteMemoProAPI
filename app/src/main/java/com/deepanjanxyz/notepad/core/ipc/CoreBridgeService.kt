@@ -8,9 +8,14 @@ import android.os.RemoteException
 import com.deepanjanxyz.notepad.core.CoreApplication
 import com.deepanjanxyz.notepad.core.domain.ipc.NetworkCapabilityPolicy
 import com.deepanjanxyz.notepad.core.domain.ipc.NetworkRequest
+import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INSTALL
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INVALID_REQUEST
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
+import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
+import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
+import com.deepanjanxyz.notepad.core.webui.WebUiServer
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -27,6 +33,10 @@ class CoreBridgeService : Service() {
     private val requestSlots = Semaphore(MAX_CONCURRENT_REQUESTS)
     private lateinit var callerVerifier: CallerCertificateVerifier
     private lateinit var sessions: BridgeSessionRegistry
+    private lateinit var releaseInstaller: ReleaseInstaller
+    private lateinit var webNotes: WebNoteStore
+    private lateinit var webServer: WebUiServer
+    private lateinit var webCredentials: WebUiCredentials
     private val networkExecutor = NetworkCapabilityExecutor()
 
     private val binder = object : ICoreBridge.Stub() {
@@ -39,11 +49,116 @@ class CoreBridgeService : Service() {
             require(protocolVersion == PROTOCOL_VERSION) { "Unsupported IPC protocol version." }
             val callerUid = Binder.getCallingUid()
             val identity = verifyCaller(callerUid)
-            return sessions.connect(
+            val sessionId = sessions.connect(
                 callerUid,
                 identity,
                 requireNotNull(callback) { "A callback is required to establish a session." }
             )
+            val session = sessions.find(sessionId, callerUid, identity)
+            if (session != null) {
+                webNotes.editEnabled = true
+                webNotes.onTitleEdit = { noteId, title -> forwardTitleEdit(session, noteId, title) }
+            }
+            return sessionId
+        }
+
+        override fun getCapabilities(): String {
+            verifyCaller(Binder.getCallingUid())
+            return JSONArray().put(WEB_CAPABILITY).toString()
+        }
+
+        override fun invoke(
+            sessionId: String?,
+            capability: String?,
+            requestId: String?,
+            payloadJson: String?
+        ) {
+            val callerUid = Binder.getCallingUid()
+            val identity = verifyCaller(callerUid)
+            val validSessionId = requireNotNull(sessionId) { "A session ID is required." }
+            val session = sessions.find(validSessionId, callerUid, identity)
+                ?: throw SecurityException("No active session for this caller.")
+            val name = requireNotNull(capability) { "A capability name is required." }
+            val validRequestId = requireNotNull(requestId) { "A request ID is required." }
+            if (name != WEB_CAPABILITY) {
+                replyCapability(session, name, validRequestId, ERROR_UNSUPPORTED, "{}")
+                return
+            }
+            val payload = runCatching { JSONObject(payloadJson.orEmpty()) }.getOrElse { JSONObject() }
+            when (payload.optString("action")) {
+                ACTION_SHARE -> {
+                    val problem = configure(payload)
+                    if (problem != null) {
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(problem)
+                        )
+                        return
+                    }
+                    webNotes.replaceAll(payload.optString("notes"))
+                    webNotes.editEnabled = true
+                    val started = runCatching {
+                        if (webServer.isRunning) webServer.address() else webServer.start()
+                    }
+                    val url = started.getOrNull()
+                    if (url == null) {
+                        val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(reason)
+                        )
+                        return
+                    }
+                    replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(url))
+                }
+
+                ACTION_START -> {
+                    val problem = configure(payload)
+                    if (problem != null) {
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(problem)
+                        )
+                        return
+                    }
+                    val started = runCatching { webServer.start() }
+                    val url = started.getOrNull()
+                    if (url == null) {
+                        val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
+                        replyCapability(
+                            session,
+                            name,
+                            validRequestId,
+                            ERROR_INVALID_REQUEST,
+                            errorPayload(reason)
+                        )
+                        return
+                    }
+                    replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(url))
+                }
+
+                ACTION_STOP -> {
+                    webServer.stop()
+                    replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(""))
+                }
+
+                else -> replyCapability(
+                    session,
+                    name,
+                    validRequestId,
+                    ERROR_INVALID_REQUEST,
+                    "{}"
+                )
+            }
         }
 
         override fun disconnect(sessionId: String?) {
@@ -53,6 +168,10 @@ class CoreBridgeService : Service() {
             val session = sessions.find(validSessionId, callerUid, identity)
                 ?: throw SecurityException("No active session for this caller.")
             sessions.disconnect(session.id, callerUid)
+            if (!sessions.connected.value) {
+                webNotes.editEnabled = false
+                webNotes.onTitleEdit = null
+            }
         }
 
         override fun performNetworkRequest(
@@ -112,6 +231,53 @@ class CoreBridgeService : Service() {
                 }
             }
         }
+
+        override fun installRelease(
+            sessionId: String?,
+            requestId: String?,
+            apkUrl: String?,
+            versionLabel: String?
+        ) {
+            val callerUid = Binder.getCallingUid()
+            val identity = verifyCaller(callerUid)
+            val validSessionId = requireNotNull(sessionId) { "A session ID is required." }
+            val session = sessions.find(validSessionId, callerUid, identity)
+                ?: throw SecurityException("No active session for this caller.")
+            val validRequestId = requireNotNull(requestId) { "A request ID is required." }
+            val validUrl = requireNotNull(apkUrl) { "An APK URL is required." }
+            val validLabel = requireNotNull(versionLabel) { "A version label is required." }
+            if (!requestSlots.tryAcquire()) {
+                notifyError(session, validRequestId, ERROR_NETWORK, "Too many active requests.")
+                return
+            }
+
+            serviceScope.launch {
+                try {
+                    releaseInstaller.install(validUrl, validLabel)
+                    session.callback.onInstallPrompted(validRequestId, validLabel)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: IllegalArgumentException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INVALID_REQUEST,
+                        exception.message ?: "Invalid install request."
+                    )
+                } catch (exception: IOException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        "The release could not be downloaded."
+                    )
+                } catch (exception: RemoteException) {
+                    android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+                } finally {
+                    requestSlots.release()
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -119,6 +285,10 @@ class CoreBridgeService : Service() {
         val container = (application as CoreApplication).container
         callerVerifier = container.callerCertificateVerifier
         sessions = container.bridgeSessions
+        releaseInstaller = container.releaseInstaller
+        webNotes = container.webNotes
+        webServer = container.webServer
+        webCredentials = container.webCredentials
     }
 
     override fun onBind(intent: Intent?): IBinder? =
@@ -134,6 +304,62 @@ class CoreBridgeService : Service() {
         serviceScope.cancel()
         super.onDestroy()
     }
+
+    private fun forwardTitleEdit(
+        session: ActiveBridgeSession,
+        noteId: String,
+        title: String
+    ): Boolean = try {
+        val payload = JSONObject().put("id", noteId).put("title", title).toString()
+        session.callback.onCapabilityResult(WEB_NOTE_CAPABILITY, "", STATUS_OK, payload)
+        true
+    } catch (exception: RemoteException) {
+        android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+        false
+    }
+
+    private fun replyCapability(
+        session: ActiveBridgeSession,
+        capability: String,
+        requestId: String,
+        status: Int,
+        payloadJson: String
+    ) {
+        try {
+            session.callback.onCapabilityResult(capability, requestId, status, payloadJson)
+        } catch (exception: RemoteException) {
+            android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+        }
+    }
+
+    private fun configure(payload: JSONObject): String? {
+        val port = payload.optInt("port", 0)
+        if (port != 0) {
+            if (port < WebUiCredentials.MIN_PORT || port > WebUiCredentials.MAX_PORT) {
+                return "Choose a port between ${WebUiCredentials.MIN_PORT} and " +
+                    "${WebUiCredentials.MAX_PORT}."
+            }
+            webCredentials.setPort(port)
+        }
+        val password = payload.optString("password")
+        if (password.isNotEmpty()) {
+            if (password.length < WebUiCredentials.MIN_PASSWORD_LENGTH) {
+                return "The password needs at least " +
+                    "${WebUiCredentials.MIN_PASSWORD_LENGTH} characters."
+            }
+            webCredentials.setPassword(password)
+        }
+        if (!webCredentials.hasPassword()) {
+            return "Set a password before sharing your notes."
+        }
+        return null
+    }
+
+    private fun errorPayload(message: String): String =
+        JSONObject().put("error", message).toString()
+
+    private fun statusPayload(url: String): String =
+        JSONObject().put("url", url).put("notes", webNotes.size).toString()
 
     private fun verifyCaller(uid: Int) =
         callerVerifier.verifyCallingUid(uid)
@@ -176,5 +402,11 @@ class CoreBridgeService : Service() {
         const val BIND_ACTION = "com.deepanjanxyz.notepad.core.BIND_CORE"
         const val TAG = "CoreBridgeService"
         const val MAX_CONCURRENT_REQUESTS = 4
+        const val WEB_CAPABILITY = "web.ui"
+        const val WEB_NOTE_CAPABILITY = "web.note.title"
+        const val STATUS_OK = 0
+        const val ACTION_SHARE = "share"
+        const val ACTION_START = "start"
+        const val ACTION_STOP = "stop"
     }
 }
