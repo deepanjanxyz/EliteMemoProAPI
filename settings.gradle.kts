@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "EliteMemoCore"
-include(":app", ":domain", ":providers", ":data", ":ipc-contract")
+include(":app", ":domain", ":ipc-contract")

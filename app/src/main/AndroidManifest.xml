@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <permission
+        android:name="com.deepanjanxyz.notepad.core.permission.BIND_CORE"
+        android:protectionLevel="signature" />
+
     <queries>
         <package android:name="com.deepanjanxyz.notepad" />
     </queries>
@@ -23,6 +27,7 @@
 
         <service
             android:name=".ipc.CoreBridgeService"
+            android:permission="com.deepanjanxyz.notepad.core.permission.BIND_CORE"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.deepanjanxyz.notepad.core.BIND_CORE" />

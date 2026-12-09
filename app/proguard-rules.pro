@@ -1,1 +1,0 @@
--keep class com.deepanjanxyz.notepad.core.ipc.** { *; }

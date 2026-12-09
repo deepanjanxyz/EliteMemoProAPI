@@ -3,10 +3,18 @@ package com.deepanjanxyz.notepad.core.ipc;
 import com.deepanjanxyz.notepad.core.ipc.ICoreCallback;
 
 interface ICoreBridge {
-    const int ERROR_NOT_APPROVED = 1;
-    const int ERROR_NOT_CONFIGURED = 2;
-    const int ERROR_PROVIDER = 3;
-
+    const int PROTOCOL_VERSION = 1;
+    const int ERROR_INVALID_REQUEST = 1;
+    const int ERROR_NETWORK = 2;
     int getProtocolVersion();
-    void generateText(String requestId, String prompt, ICoreCallback callback);
+    String connect(int protocolVersion, ICoreCallback callback);
+    void disconnect(String sessionId);
+    void performNetworkRequest(
+        String sessionId,
+        String requestId,
+        String method,
+        String url,
+        String headersJson,
+        in byte[] body
+    );
 }

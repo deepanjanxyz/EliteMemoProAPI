@@ -6,43 +6,48 @@ import org.junit.Test
 
 class CallerTrustPolicyTest {
     private val supportedPackage = "com.deepanjanxyz.notepad"
-    private val pinned = List(32) { "AA" }.joinToString(":")
-    private val currentSigner = List(32) { "CC" }.joinToString(":")
-    private val policy = CallerTrustPolicy(supportedPackage, setOf(pinned))
+    private val signingCertificate = List(32) { "AA" }.joinToString(":")
+    private val otherCertificate = List(32) { "CC" }.joinToString(":")
+    private val policy = CallerTrustPolicy(supportedPackage, setOf(signingCertificate))
 
     @Test
-    fun packageNameWithoutPinnedSignatureIsNotTrusted() {
-        val identity = caller(current = setOf(currentSigner), history = setOf(currentSigner))
+    fun packageNameWithoutMatchingSignatureIsNotTrusted() {
+        val identity = caller(current = setOf(otherCertificate))
 
         assertNull(policy.verify(identity))
     }
 
     @Test
-    fun pinnedCertificateIsAcceptedOnlyForExclusiveSupportedUid() {
-        val trusted = caller(current = setOf(currentSigner), history = setOf(pinned, currentSigner))
+    fun exactSameSignatureIsAcceptedOnlyForExclusiveSupportedUid() {
+        val trusted = caller(current = setOf(signingCertificate))
         val sharedUid = trusted.copy(packagesForUid = setOf(supportedPackage, "other.app"))
 
-        assertEquals(setOf(currentSigner.replace(":", "")), policy.verify(trusted)?.currentSignerFingerprints)
+        assertEquals(
+            setOf(signingCertificate.replace(":", "")),
+            policy.verify(trusted)?.signerFingerprints
+        )
         assertNull(policy.verify(sharedUid))
     }
 
     @Test
-    fun everyCurrentSignerMustBePinnedForMultiSignerPackage() {
+    fun signerSetMustExactlyMatchThisAppsSignerSet() {
         val identity = caller(
-            current = setOf(pinned, currentSigner),
-            history = setOf(pinned, currentSigner)
+            current = setOf(signingCertificate, otherCertificate)
         )
 
         assertNull(policy.verify(identity))
     }
 
-    private fun caller(
-        current: Set<String>,
-        history: Set<String>
-    ) = CallerSigningIdentity(
+    @Test
+    fun malformedFingerprintIsRejected() {
+        val identity = caller(current = setOf("not-a-fingerprint"))
+
+        assertNull(policy.verify(identity))
+    }
+
+    private fun caller(current: Set<String>) = CallerSigningIdentity(
         packageName = supportedPackage,
         packagesForUid = setOf(supportedPackage),
-        currentSignerFingerprints = current,
-        signingHistoryFingerprints = history
+        currentSignerFingerprints = current
     )
 }
