@@ -14,6 +14,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.webui.WebUiAssets
 import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
 import java.io.IOException
@@ -37,6 +38,7 @@ class CoreBridgeService : Service() {
     private lateinit var webNotes: WebNoteStore
     private lateinit var webServer: WebUiServer
     private lateinit var webCredentials: WebUiCredentials
+    private lateinit var webAssets: WebUiAssets
     private val networkExecutor = NetworkCapabilityExecutor()
 
     private val binder = object : ICoreBridge.Stub() {
@@ -98,6 +100,7 @@ class CoreBridgeService : Service() {
                         )
                         return
                     }
+                    webAssets.load(payload.optString("assets"))
                     webNotes.replaceAll(payload.optString("notes"))
                     webNotes.editEnabled = true
                     val started = runCatching {
@@ -289,6 +292,7 @@ class CoreBridgeService : Service() {
         webNotes = container.webNotes
         webServer = container.webServer
         webCredentials = container.webCredentials
+        webAssets = container.webAssets
     }
 
     override fun onBind(intent: Intent?): IBinder? =

@@ -25,7 +25,8 @@ class WebUiServer(
     private val context: Context,
     private val store: WebNoteStore,
     private val credentials: WebUiCredentials,
-    private val tls: WebUiTls
+    private val tls: WebUiTls,
+    private val assets: WebUiAssets
 ) {
     private var socket: ServerSocket? = null
     private val sessions = ConcurrentHashMap<String, Long>()
@@ -121,11 +122,14 @@ class WebUiServer(
             }
         }
         return when {
-            path == "/" || path == "/index.html" -> page()
-            path == "/api/notes" -> notes()
-            path == "/api/note" -> note(request.query["id"].orEmpty())
-            path == "/api/title" && request.method == "POST" -> title(request.body)
-            else -> HttpResponse(404, TEXT, "Not found".toByteArray())
+            path.startsWith("/api/") -> when {
+                path == "/api/notes" -> notes()
+                path == "/api/note" -> note(request.query["id"].orEmpty())
+                path == "/api/title" && request.method == "POST" -> title(request.body)
+                else -> HttpResponse(404, TEXT, "Not found".toByteArray())
+            }
+
+            else -> bundleFile(path)
         }
     }
 
@@ -158,11 +162,20 @@ class WebUiServer(
         return HttpResponse(200, HTML, html.toByteArray())
     }
 
-    private fun page(): HttpResponse {
-        val bytes = runCatching {
-            context.assets.open(ASSET_PAGE).use { it.readBytes() }
-        }.getOrNull() ?: return HttpResponse(500, TEXT, "Missing page".toByteArray())
-        return HttpResponse(200, HTML, bytes)
+    /** Serves a file from the bundle the app pushed; nothing is shipped in the companion. */
+    private fun bundleFile(path: String): HttpResponse {
+        val name = if (path == "/" || path.isEmpty()) WebUiAssets.INDEX else path.trimStart('/')
+        val bytes = assets.get(name)
+            ?: return HttpResponse(404, TEXT, "Not found".toByteArray())
+        return HttpResponse(200, contentTypeFor(name), bytes)
+    }
+
+    private fun contentTypeFor(name: String): String = when {
+        name.endsWith(".css") -> CSS
+        name.endsWith(".js") -> JAVASCRIPT
+        name.endsWith(".svg") -> SVG
+        name.endsWith(".json") -> JSON
+        else -> HTML
     }
 
     private fun notes(): HttpResponse {
@@ -344,7 +357,9 @@ class WebUiServer(
     )
 
     private companion object {
-        const val ASSET_PAGE = "webui/index.html"
+        const val CSS = "text/css; charset=utf-8"
+        const val JAVASCRIPT = "text/javascript; charset=utf-8"
+        const val SVG = "image/svg+xml"
         const val ASSET_LOGIN = "webui/login.html"
         const val HTML = "text/html; charset=utf-8"
         const val JSON = "application/json; charset=utf-8"
