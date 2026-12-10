@@ -103,8 +103,11 @@ jobs:
             exit 0
           fi
 
+          # grep exits non-zero when nothing matches, and with pipefail that would abort the
+          # step before the release is created; the fallback keeps the first run working.
           PREVIOUS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[].body' 2>/dev/null | grep -oP 'versionCode: \K[0-9]+' | sort -n | tail -1)
+            --jq '.[].body' 2>/dev/null \
+            | grep -oP 'versionCode: \K[0-9]+' | sort -n | tail -1 || true)
           PREVIOUS=${PREVIOUS:-0}
           echo "versionCode now $APP_VERSION_CODE, previous $PREVIOUS"
           if [ "$APP_VERSION_CODE" -le "$PREVIOUS" ]; then
