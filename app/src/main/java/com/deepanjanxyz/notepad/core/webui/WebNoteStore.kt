@@ -10,7 +10,11 @@ data class WebNote(
     val title: String,
     val content: String,
     val label: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val colorIndex: Int = 0,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    val tags: String = ""
 )
 
 /**
@@ -69,7 +73,11 @@ class WebNoteStore {
                 title = item.optString("title"),
                 content = item.optString("content"),
                 label = item.optString("label"),
-                updatedAt = item.optLong("updatedAt", 0L)
+                updatedAt = item.optLong("updatedAt", 0L),
+                colorIndex = item.optInt("colorIndex", 0),
+                pinned = item.optBoolean("pinned", false),
+                archived = item.optBoolean("archived", false),
+                tags = item.optString("tags")
             )
         }
         return parsed
@@ -86,6 +94,10 @@ class WebNoteStore {
                         .put("content", note.content)
                         .put("label", note.label)
                         .put("updatedAt", note.updatedAt)
+                        .put("colorIndex", note.colorIndex)
+                        .put("pinned", note.pinned)
+                        .put("archived", note.archived)
+                        .put("tags", note.tags)
                 )
             }
             return array.toString()
