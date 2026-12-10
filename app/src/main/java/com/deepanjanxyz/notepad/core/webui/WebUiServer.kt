@@ -204,6 +204,7 @@ class WebUiServer(
     }
 
     private fun contentTypeFor(name: String): String = when {
+        name.endsWith(".wasm") -> WASM
         name.endsWith(".css") -> CSS
         name.endsWith(".js") -> JAVASCRIPT
         name.endsWith(".svg") -> SVG
@@ -414,6 +415,7 @@ class WebUiServer(
     )
 
     private companion object {
+        const val WASM = "application/wasm"
         const val CSS = "text/css; charset=utf-8"
         const val JAVASCRIPT = "text/javascript; charset=utf-8"
         const val SVG = "image/svg+xml"

@@ -48,6 +48,20 @@ jobs:
           echo "API_VERSION_CODE=$API_CODE" >> "$GITHUB_ENV"
           echo "Elite Memo Pro $VERSION ($CODE), companion $API_VERSION ($API_CODE)"
 
+      - name: Install Rust and wasm-pack
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh -s -- -f
+          wasm-pack --version
+
+      - name: Build the WebAssembly workspace
+        run: |
+          set -euo pipefail
+          cd notepad-src/webui/rust
+          wasm-pack build --release --target web --out-dir ../src/main/assets/webui/pkg
+          ls -la ../src/main/assets/webui/pkg
+
       - name: Build both release APKs
         run: |
           set -euo pipefail

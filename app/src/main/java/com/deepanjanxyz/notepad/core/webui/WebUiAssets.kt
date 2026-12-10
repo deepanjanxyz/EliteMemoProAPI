@@ -1,5 +1,6 @@
 package com.deepanjanxyz.notepad.core.webui
 
+import android.util.Base64
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -26,10 +27,19 @@ class WebUiAssets {
         val keys = bundle.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            val path = normalize(key)
             val content = bundle.optString(key)
-            if (path.isNotEmpty() && content.isNotEmpty()) {
-                parsed[path] = content.toByteArray(Charsets.UTF_8)
+            if (content.isEmpty()) continue
+            // Binary files (the WebAssembly module) travel base64 encoded and are decoded here.
+            val path = if (key.endsWith(BASE64_SUFFIX)) {
+                normalize(key.removeSuffix(BASE64_SUFFIX))
+            } else {
+                normalize(key)
+            }
+            if (path.isEmpty()) continue
+            parsed[path] = if (key.endsWith(BASE64_SUFFIX)) {
+                Base64.decode(content, Base64.DEFAULT)
+            } else {
+                content.toByteArray(Charsets.UTF_8)
             }
         }
         synchronized(lock) { files = parsed }
@@ -52,5 +62,6 @@ class WebUiAssets {
 
     companion object {
         const val INDEX = "index.html"
+        const val BASE64_SUFFIX = ".b64"
     }
 }
