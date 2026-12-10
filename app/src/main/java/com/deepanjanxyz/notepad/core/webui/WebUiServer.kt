@@ -5,7 +5,6 @@ import java.io.BufferedOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.Inet4Address
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -25,7 +24,8 @@ import org.json.JSONObject
 class WebUiServer(
     private val context: Context,
     private val store: WebNoteStore,
-    private val credentials: WebUiCredentials
+    private val credentials: WebUiCredentials,
+    private val tls: WebUiTls
 ) {
     private var socket: ServerSocket? = null
     private val sessions = ConcurrentHashMap<String, Long>()
@@ -63,16 +63,16 @@ class WebUiServer(
         socket = null
     }
 
-    fun address(): String = "http://${localAddress()}:${socket?.localPort ?: credentials.port()}"
+    fun address(): String = "https://${localAddress()}:${socket?.localPort ?: credentials.port()}"
+
+    /** The SHA-256 fingerprint of the certificate the browser will be shown. */
+    fun fingerprint(): String = tls.fingerprint()
 
     private fun bind(preferred: Int): ServerSocket {
         var last: IOException? = null
         for (port in preferred until (preferred + PORT_ATTEMPTS).coerceAtMost(MAX_PORT + 1)) {
             try {
-                return ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(port))
-                }
+                return tls.sslContext().serverSocketFactory.createServerSocket(port)
             } catch (exception: IOException) {
                 last = exception
             }

@@ -7,6 +7,7 @@ import com.deepanjanxyz.notepad.core.ipc.ReleaseInstaller
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
+import com.deepanjanxyz.notepad.core.webui.WebUiTls
 
 class CoreApplication : Application() {
     val container: CoreContainer by lazy { CoreContainer(this) }
@@ -18,5 +19,6 @@ class CoreContainer(application: Application) {
     val releaseInstaller = ReleaseInstaller(application)
     val webNotes = WebNoteStore()
     val webCredentials = WebUiCredentials(application)
-    val webServer = WebUiServer(application, webNotes, webCredentials)
+    val webTls = WebUiTls(application)
+    val webServer = WebUiServer(application, webNotes, webCredentials, webTls)
 }

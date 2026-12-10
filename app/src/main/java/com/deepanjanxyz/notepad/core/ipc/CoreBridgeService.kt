@@ -359,7 +359,11 @@ class CoreBridgeService : Service() {
         JSONObject().put("error", message).toString()
 
     private fun statusPayload(url: String): String =
-        JSONObject().put("url", url).put("notes", webNotes.size).toString()
+        JSONObject()
+            .put("url", url)
+            .put("notes", webNotes.size)
+            .put("fingerprint", webServer.fingerprint())
+            .toString()
 
     private fun verifyCaller(uid: Int) =
         callerVerifier.verifyCallingUid(uid)
