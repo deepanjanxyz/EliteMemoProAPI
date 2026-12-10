@@ -36,13 +36,17 @@ jobs:
           # that app alone is enough to produce a new release.
           VERSION=$(grep -oP 'versionName = "\K[^"]+' notepad-src/app/build.gradle.kts | head -1)
           CODE=$(grep -oP 'versionCode = \K[0-9]+' notepad-src/app/build.gradle.kts | head -1)
-          if [ -z "$VERSION" ] || [ -z "$CODE" ]; then
-            echo "::error::Could not read versionName/versionCode from app/build.gradle.kts."
+          API_VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+          API_CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts | head -1)
+          if [ -z "$VERSION" ] || [ -z "$CODE" ] || [ -z "$API_VERSION" ] || [ -z "$API_CODE" ]; then
+            echo "::error::Could not read versionName/versionCode from the build files."
             exit 1
           fi
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APP_VERSION_CODE=$CODE" >> "$GITHUB_ENV"
-          echo "Alpha version: $VERSION (versionCode $CODE)"
+          echo "API_VERSION=$API_VERSION" >> "$GITHUB_ENV"
+          echo "API_VERSION_CODE=$API_CODE" >> "$GITHUB_ENV"
+          echo "Elite Memo Pro $VERSION ($CODE), companion $API_VERSION ($API_CODE)"
 
       - name: Build both release APKs
         run: |
@@ -98,32 +102,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="v0.1-${APP_VERSION}"
+          # Both versions are in the tag, so a change to either app produces a new release and
+          # an existing tag is never reused or overwritten.
+          TAG="v0.1-${APP_VERSION}-api-${API_VERSION}"
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $TAG already exists; nothing to publish."
             exit 0
           fi
 
-          # grep exits non-zero when nothing matches, and with pipefail that would abort the
-          # step before the release is created; the fallback keeps the first run working.
+          # Publish only when one of the two versionCodes has actually moved.
           PREVIOUS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[].body' 2>/dev/null \
             | grep -oP 'versionCode: \K[0-9]+' | sort -n | tail -1 || true)
+          PREVIOUS_API=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[].body' 2>/dev/null \
+            | grep -oP 'apiVersionCode: \K[0-9]+' | sort -n | tail -1 || true)
           PREVIOUS=${PREVIOUS:-0}
-          echo "versionCode now $APP_VERSION_CODE, previous $PREVIOUS"
-          if [ "$APP_VERSION_CODE" -le "$PREVIOUS" ]; then
-            echo "versionCode has not increased; skipping the release."
+          PREVIOUS_API=${PREVIOUS_API:-0}
+          echo "codes now $APP_VERSION_CODE/$API_VERSION_CODE, previous $PREVIOUS/$PREVIOUS_API"
+          if [ "$APP_VERSION_CODE" -le "$PREVIOUS" ] && [ "$API_VERSION_CODE" -le "$PREVIOUS_API" ]; then
+            echo "Neither versionCode has increased; skipping the release."
             exit 0
           fi
 
           NOTES="Elite Memo Pro (${APP_VERSION}) and its companion API app, built from source and signed with the release keystore."
-          NOTES="${NOTES}"$'\n\n'"versionCode: ${APP_VERSION_CODE}"
+          NOTES="${NOTES}"$'\n\n'"versionCode: ${APP_VERSION_CODE}"$'\n'"apiVersionCode: ${API_VERSION_CODE}"
           NOTES="${NOTES}"$'\n\n'"Install the companion first, then Elite Memo Pro; both carry the same certificate."
 
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Alpha ${APP_VERSION} - both apps" \
+            --title "Alpha ${APP_VERSION} (companion ${API_VERSION})" \
             --notes "$NOTES" \
             "out/elite-memo-pro-${APP_VERSION}-universal.apk" \
             "out/elite-memo-pro-api-${APP_VERSION}-universal.apk"

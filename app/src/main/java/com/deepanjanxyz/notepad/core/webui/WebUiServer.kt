@@ -1,6 +1,7 @@
 package com.deepanjanxyz.notepad.core.webui
 
 import android.content.Context
+import android.os.PowerManager
 import java.io.BufferedOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -33,6 +34,7 @@ class WebUiServer(
     @Volatile
     var writeHandler: ((String) -> String?)? = null
     private var socket: ServerSocket? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     private val sessions = ConcurrentHashMap<String, Long>()
 
     @Volatile
@@ -50,6 +52,7 @@ class WebUiServer(
         val server = bind(credentials.port())
         socket = server
         running = true
+        holdWakeLock()
         Thread({ acceptLoop(server) }, "web-ui-server").apply {
             isDaemon = true
             start()
@@ -59,6 +62,7 @@ class WebUiServer(
 
     fun stop() {
         running = false
+        releaseWakeLock()
         sessions.clear()
         try {
             socket?.close()
@@ -72,6 +76,22 @@ class WebUiServer(
 
     /** The SHA-256 fingerprint of the certificate the browser will be shown. */
     fun fingerprint(): String = tls.fingerprint()
+
+    /** Keeps the CPU awake while the browser is open, so a long read is not cut short. */
+    private fun holdWakeLock() {
+        if (wakeLock != null) return
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EliteMemoProApi:webui")
+        lock.setReferenceCounted(false)
+        lock.acquire()
+        wakeLock = lock
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        if (lock.isHeld) lock.release()
+        wakeLock = null
+    }
 
     private fun bind(preferred: Int): ServerSocket {
         var last: IOException? = null
