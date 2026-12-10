@@ -93,7 +93,7 @@ jobs:
             echo "::error::A release APK is missing (companion=$COMPANION pro=$PRO)."
             exit 1
           fi
-          sign_one "$COMPANION" "elite-memo-pro-api-${APP_VERSION}-universal.apk"
+          sign_one "$COMPANION" "elite-memo-pro-api-${API_VERSION}-universal.apk"
           sign_one "$PRO" "elite-memo-pro-${APP_VERSION}-universal.apk"
           shred -u -f "$KEYSTORE" || rm -f "$KEYSTORE"
 
@@ -135,7 +135,7 @@ jobs:
             --title "Alpha ${APP_VERSION} (companion ${API_VERSION})" \
             --notes "$NOTES" \
             "out/elite-memo-pro-${APP_VERSION}-universal.apk" \
-            "out/elite-memo-pro-api-${APP_VERSION}-universal.apk"
+            "out/elite-memo-pro-api-${API_VERSION}-universal.apk"
 
       - name: Keep the signed APKs as artifacts too
         uses: actions/upload-artifact@v7
