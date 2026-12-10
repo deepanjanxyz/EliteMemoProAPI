@@ -107,7 +107,7 @@ jobs:
             "out/elite-memo-pro-api-${APP_VERSION}-universal.apk"
 
       - name: Keep the signed APKs as artifacts too
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: alpha-both-apks
           path: out/*.apk
