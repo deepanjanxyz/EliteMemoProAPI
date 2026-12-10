@@ -26,8 +26,12 @@ class WebUiServer(
     private val store: WebNoteStore,
     private val credentials: WebUiCredentials,
     private val tls: WebUiTls,
-    private val assets: WebUiAssets
+    private val assets: WebUiAssets,
+    private val writes: WebUiWriteBridge
 ) {
+    /** Set by the service while a session is open; carries a write to the app. */
+    @Volatile
+    var writeHandler: ((String) -> String?)? = null
     private var socket: ServerSocket? = null
     private val sessions = ConcurrentHashMap<String, Long>()
 
@@ -132,6 +136,7 @@ class WebUiServer(
         return when {
             path.startsWith("/api/") -> when {
                 path == "/api/notes" -> notes()
+                path == "/api/note" && request.method == "POST" -> write(request.body)
                 path == "/api/note" -> note(request.query["id"].orEmpty())
                 path == "/api/title" && request.method == "POST" -> title(request.body)
                 else -> HttpResponse(404, TEXT, "Not found".toByteArray())
@@ -216,6 +221,21 @@ class WebUiServer(
             .toString()
         return HttpResponse(200, JSON, body.toByteArray())
     }
+
+    /** Hands a write to the app and returns its answer; nothing is stored here. */
+    private fun write(body: String): HttpResponse {
+        val handler = writeHandler
+            ?: return HttpResponse(503, JSON, errorBody("Elite Memo Pro is not connected."))
+        val reply = handler(body)
+            ?: return HttpResponse(503, JSON, errorBody("Elite Memo Pro did not answer."))
+        if (reply.startsWith(WebUiWriteBridge.ERROR_PREFIX)) {
+            return HttpResponse(409, JSON, errorBody(reply.removePrefix(WebUiWriteBridge.ERROR_PREFIX)))
+        }
+        return HttpResponse(200, JSON, reply.toByteArray())
+    }
+
+    private fun errorBody(message: String): ByteArray =
+        JSONObject().put("error", message).toString().toByteArray()
 
     private fun title(body: String): HttpResponse {
         val payload = runCatching { JSONObject(body) }.getOrNull()
@@ -336,6 +356,7 @@ class WebUiServer(
         401 -> "Unauthorized"
         404 -> "Not Found"
         409 -> "Conflict"
+        503 -> "Service Unavailable"
         else -> "Internal Server Error"
     }
 

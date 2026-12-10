@@ -15,6 +15,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.webui.WebUiAssets
+import com.deepanjanxyz.notepad.core.webui.WebUiWriteBridge
 import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
 import java.io.IOException
@@ -39,6 +40,7 @@ class CoreBridgeService : Service() {
     private lateinit var webServer: WebUiServer
     private lateinit var webCredentials: WebUiCredentials
     private lateinit var webAssets: WebUiAssets
+    private lateinit var webWrites: WebUiWriteBridge
     private val networkExecutor = NetworkCapabilityExecutor()
 
     private val binder = object : ICoreBridge.Stub() {
@@ -60,6 +62,7 @@ class CoreBridgeService : Service() {
             if (session != null) {
                 webNotes.editEnabled = true
                 webNotes.onTitleEdit = { noteId, title -> forwardTitleEdit(session, noteId, title) }
+                webServer.writeHandler = { payload -> forwardWrite(session, payload) }
             }
             return sessionId
         }
@@ -82,6 +85,20 @@ class CoreBridgeService : Service() {
                 ?: throw SecurityException("No active session for this caller.")
             val name = requireNotNull(capability) { "A capability name is required." }
             val validRequestId = requireNotNull(requestId) { "A request ID is required." }
+            if (name == WRITE_RESULT_CAPABILITY) {
+                val reply = runCatching { JSONObject(payloadJson.orEmpty()) }.getOrNull()
+                val writeId = reply?.optString("requestId").orEmpty()
+                if (writeId.isNotEmpty()) {
+                    val body = reply?.optString("body").orEmpty()
+                    val error = reply?.optString("error").orEmpty()
+                    if (error.isEmpty()) {
+                        webWrites.complete(writeId, body.ifEmpty { "{}" })
+                    } else {
+                        webWrites.fail(writeId, error)
+                    }
+                }
+                return
+            }
             if (name != WEB_CAPABILITY) {
                 replyCapability(session, name, validRequestId, ERROR_UNSUPPORTED, "{}")
                 return
@@ -174,6 +191,8 @@ class CoreBridgeService : Service() {
             if (!sessions.connected.value) {
                 webNotes.editEnabled = false
                 webNotes.onTitleEdit = null
+                webServer.writeHandler = null
+                webWrites.clear()
             }
         }
 
@@ -293,6 +312,7 @@ class CoreBridgeService : Service() {
         webServer = container.webServer
         webCredentials = container.webCredentials
         webAssets = container.webAssets
+        webWrites = container.webWrites
     }
 
     override fun onBind(intent: Intent?): IBinder? =
@@ -320,6 +340,19 @@ class CoreBridgeService : Service() {
     } catch (exception: RemoteException) {
         android.util.Log.w(TAG, "The connected Pro client is no longer available.")
         false
+    }
+
+    /** Sends a write to the app and blocks this client thread until it answers. */
+    private fun forwardWrite(session: ActiveBridgeSession, payloadJson: String): String? {
+        val requestId = java.util.UUID.randomUUID().toString()
+        val deferred = webWrites.register(requestId)
+        return try {
+            session.callback.onCapabilityResult(WRITE_CAPABILITY, requestId, STATUS_OK, payloadJson)
+            kotlinx.coroutines.runBlocking { webWrites.await(requestId, deferred) }
+        } catch (exception: RemoteException) {
+            webWrites.fail(requestId, "Elite Memo Pro is not connected.")
+            null
+        }
     }
 
     private fun replyCapability(
@@ -412,6 +445,8 @@ class CoreBridgeService : Service() {
         const val MAX_CONCURRENT_REQUESTS = 4
         const val WEB_CAPABILITY = "web.ui"
         const val WEB_NOTE_CAPABILITY = "web.note.title"
+        const val WRITE_CAPABILITY = "notes.write"
+        const val WRITE_RESULT_CAPABILITY = "notes.write.result"
         const val STATUS_OK = 0
         const val ACTION_SHARE = "share"
         const val ACTION_START = "start"

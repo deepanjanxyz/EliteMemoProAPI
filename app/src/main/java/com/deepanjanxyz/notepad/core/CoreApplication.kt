@@ -8,6 +8,7 @@ import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.webui.WebUiAssets
 import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
 import com.deepanjanxyz.notepad.core.webui.WebUiServer
+import com.deepanjanxyz.notepad.core.webui.WebUiWriteBridge
 import com.deepanjanxyz.notepad.core.webui.WebUiTls
 
 class CoreApplication : Application() {
@@ -22,5 +23,6 @@ class CoreContainer(application: Application) {
     val webCredentials = WebUiCredentials(application)
     val webTls = WebUiTls(application)
     val webAssets = WebUiAssets()
-    val webServer = WebUiServer(application, webNotes, webCredentials, webTls, webAssets)
+    val webWrites = WebUiWriteBridge()
+    val webServer = WebUiServer(application, webNotes, webCredentials, webTls, webAssets, webWrites)
 }
