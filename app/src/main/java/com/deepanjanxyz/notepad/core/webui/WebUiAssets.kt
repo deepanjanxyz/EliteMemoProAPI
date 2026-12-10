@@ -25,8 +25,9 @@ class WebUiAssets {
         val parsed = mutableMapOf<String, ByteArray>()
         val keys = bundle.keys()
         while (keys.hasNext()) {
-            val path = normalize(keys.next())
-            val content = bundle.optString(path)
+            val key = keys.next()
+            val path = normalize(key)
+            val content = bundle.optString(key)
             if (path.isNotEmpty() && content.isNotEmpty()) {
                 parsed[path] = content.toByteArray(Charsets.UTF_8)
             }
