@@ -114,6 +114,14 @@ class WebUiServer(
             request.cookie?.let(sessions::remove)
             return redirect("/login", clearCookie = true)
         }
+        if (path == "/cert") {
+            val der = tls.certificateDer()
+            return if (der.isEmpty()) {
+                HttpResponse(404, TEXT, "Not found".toByteArray())
+            } else {
+                HttpResponse(200, CERTIFICATE, der)
+            }
+        }
         if (!signedIn) {
             return if (path.startsWith("/api/")) {
                 HttpResponse(401, JSON, "{}".toByteArray())
@@ -360,6 +368,7 @@ class WebUiServer(
         const val CSS = "text/css; charset=utf-8"
         const val JAVASCRIPT = "text/javascript; charset=utf-8"
         const val SVG = "image/svg+xml"
+        const val CERTIFICATE = "application/x-x509-ca-cert"
         const val ASSET_LOGIN = "webui/login.html"
         const val HTML = "text/html; charset=utf-8"
         const val JSON = "application/json; charset=utf-8"
