@@ -275,10 +275,24 @@ class CoreBridgeService : Service() {
 
             serviceScope.launch {
                 try {
-                    releaseInstaller.install(validUrl, validLabel)
+                    releaseInstaller.install(validUrl, validLabel) { progress ->
+                        sendInstallProgress(session, validRequestId, progress)
+                    }
                     session.callback.onInstallPrompted(validRequestId, validLabel)
                 } catch (exception: CancellationException) {
                     throw exception
+                } catch (exception: InstallPermissionRequiredException) {
+                    sendInstallProgress(
+                        session,
+                        validRequestId,
+                        InstallProgress(PERMISSION_STAGE, 0L, -1L, "")
+                    )
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        PERMISSION_REQUIRED
+                    )
                 } catch (exception: IllegalArgumentException) {
                     notifyError(
                         session,
@@ -295,6 +309,13 @@ class CoreBridgeService : Service() {
                     )
                 } catch (exception: RemoteException) {
                     android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+                } catch (exception: Exception) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        exception.message ?: "The release could not be installed."
+                    )
                 } finally {
                     requestSlots.release()
                 }
@@ -439,6 +460,29 @@ class CoreBridgeService : Service() {
         }
     }
 
+    /** Streams one install event to the app through the extensible capability channel. */
+    private fun sendInstallProgress(
+        session: ActiveBridgeSession,
+        requestId: String,
+        progress: InstallProgress
+    ) {
+        try {
+            val payload = JSONObject()
+                .put("stage", progress.stage)
+                .put("bytes", progress.bytesRead)
+                .put("total", progress.totalBytes)
+                .put("path", progress.path)
+            session.callback.onCapabilityResult(
+                INSTALL_STATE_CAPABILITY,
+                requestId,
+                STATUS_OK,
+                payload.toString()
+            )
+        } catch (exception: RemoteException) {
+            android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+        }
+    }
+
     private companion object {
         const val BIND_ACTION = "com.deepanjanxyz.notepad.core.BIND_CORE"
         const val TAG = "CoreBridgeService"
@@ -447,6 +491,9 @@ class CoreBridgeService : Service() {
         const val WEB_NOTE_CAPABILITY = "web.note.title"
         const val WRITE_CAPABILITY = "notes.write"
         const val WRITE_RESULT_CAPABILITY = "notes.write.result"
+        const val INSTALL_STATE_CAPABILITY = "install.state"
+        const val PERMISSION_STAGE = "permission"
+        const val PERMISSION_REQUIRED = "install.permission_required"
         const val STATUS_OK = 0
         const val ACTION_SHARE = "share"
         const val ACTION_START = "start"
