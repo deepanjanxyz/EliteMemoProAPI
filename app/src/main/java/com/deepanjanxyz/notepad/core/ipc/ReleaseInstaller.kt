@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URL
 import java.security.MessageDigest
+import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -27,6 +28,7 @@ class ReleaseInstaller(context: Context) {
         val uri = InstallPolicy.validateUrl(apkUrl)
         InstallPolicy.validateLabel(versionLabel)
         val apk = download(uri.toString(), InstallPolicy.fileNameFor(versionLabel))
+        verifyAgainstManifest(apk, uri.toString())
         verifySignedByReleaseCertificate(apk)
         val contentUri = FileProvider.getUriForFile(
             appContext,
@@ -38,6 +40,65 @@ class ReleaseInstaller(context: Context) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         appContext.startActivity(intent)
+    }
+
+    /**
+     * Checks the download against the release's own manifest before anything else: the sha256
+     * catches a truncated or corrupted file, and the versionCode stops a downgrade from being
+     * installed over a newer build.
+     */
+    @Suppress("DEPRECATION")
+    private fun verifyAgainstManifest(apk: File, apkUrl: String) {
+        val manifest = fetchManifest(apkUrl) ?: return
+        val entry = findEntry(manifest, apk.name) ?: return
+        val expected = entry.optString("sha256")
+        if (expected.isNotEmpty()) {
+            val actual = sha256Of(apk)
+            if (!actual.equals(expected, ignoreCase = true)) {
+                apk.delete()
+                throw IOException("The download did not match the release hash.")
+            }
+        }
+        val incoming = entry.optInt("versionCode", 0)
+        val installed = runCatching {
+            appContext.packageManager.getPackageInfo(TARGET_PACKAGE, 0).versionCode
+        }.getOrDefault(0)
+        if (incoming > 0 && installed > 0 && incoming <= installed) {
+            apk.delete()
+            throw IOException("That build is not newer than the one installed.")
+        }
+    }
+
+    private fun fetchManifest(apkUrl: String): JSONObject? = runCatching {
+        val manifestUrl = apkUrl.substringBeforeLast('/') + "/" + MANIFEST_NAME
+        val connection = URL(manifestUrl).openConnection() as HttpsURLConnection
+        connection.connectTimeout = TIMEOUT_MS
+        connection.readTimeout = TIMEOUT_MS
+        connection.requestMethod = "GET"
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        connection.disconnect()
+        JSONObject(body)
+    }.getOrNull()
+
+    private fun findEntry(manifest: JSONObject, fileName: String): JSONObject? {
+        listOf("app", "api").forEach { key ->
+            val entry = manifest.optJSONObject(key) ?: return@forEach
+            if (entry.optString("file") == fileName) return entry
+        }
+        return null
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { stream ->
+            val buffer = ByteArray(8 * 1024)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
     }
 
     /**
@@ -136,3 +197,7 @@ class ReleaseInstaller(context: Context) {
         const val BUFFER_SIZE = 8 * 1_024
     }
 }
+
+private const val TARGET_PACKAGE = "com.deepanjanxyz.notepad"
+private const val MANIFEST_NAME = "update.json"
+private const val TIMEOUT_MS = 15_000

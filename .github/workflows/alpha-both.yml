@@ -111,6 +111,20 @@ jobs:
           sign_one "$PRO" "elite-memo-pro-${APP_VERSION}-universal.apk"
           shred -u -f "$KEYSTORE" || rm -f "$KEYSTORE"
 
+      - name: Write the update manifest
+        run: |
+          set -euo pipefail
+          APP_APK="out/elite-memo-pro-${APP_VERSION}-universal.apk"
+          API_APK="out/elite-memo-pro-api-${API_VERSION}-universal.apk"
+          APP_SHA=$(sha256sum "$APP_APK" | cut -d' ' -f1)
+          API_SHA=$(sha256sum "$API_APK" | cut -d' ' -f1)
+          printf '%s\n' \
+            '{' \
+            "  \"app\": {\"versionName\": \"${APP_VERSION}\", \"versionCode\": ${APP_VERSION_CODE}, \"file\": \"$(basename "$APP_APK")\", \"sha256\": \"${APP_SHA}\"}," \
+            "  \"api\": {\"versionName\": \"${API_VERSION}\", \"versionCode\": ${API_VERSION_CODE}, \"file\": \"$(basename "$API_APK")\", \"sha256\": \"${API_SHA}\"}" \
+            '}' > out/update.json
+          cat out/update.json
+
       - name: Publish the alpha release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,7 +163,8 @@ jobs:
             --title "Alpha ${APP_VERSION} (companion ${API_VERSION})" \
             --notes "$NOTES" \
             "out/elite-memo-pro-${APP_VERSION}-universal.apk" \
-            "out/elite-memo-pro-api-${API_VERSION}-universal.apk"
+            "out/elite-memo-pro-api-${API_VERSION}-universal.apk" \
+            out/update.json
 
       - name: Keep the signed APKs as artifacts too
         uses: actions/upload-artifact@v7
