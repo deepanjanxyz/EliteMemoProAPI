@@ -162,13 +162,32 @@ class MediaPromptActivity : Activity() {
         respondWithFile(if (kind == KIND_VIDEO) "video/mp4" else "image/jpeg")
     }
 
+    /**
+     * Audio and video are handed over as a content URI with a read grant, not as base64: a
+     * binder reply is capped near 1 MB, which a real recording exceeds within seconds. The
+     * caller copies the bytes while the grant is alive, so nothing is re-encoded or lost.
+     */
     private fun respondWithFile(mime: String) {
         val file = target
         if (file == null || !file.exists() || file.length() == 0L) {
             return reply(JSONObject().put("error", "Nothing was captured.").toString())
         }
-        val bytes = file.readBytes()
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        if (file.length() > INLINE_LIMIT_BYTES) {
+            val uri = FileProvider.getUriForFile(this, "${packageName}.captures", file)
+            grantUriPermission(
+                TARGET_PACKAGE,
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            return reply(
+                JSONObject()
+                    .put("mime", mime)
+                    .put("uri", uri.toString())
+                    .put("bytes", file.length())
+                    .toString()
+            )
+        }
+        val encoded = Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
         file.delete()
         reply(
             JSONObject()
@@ -211,6 +230,8 @@ class MediaPromptActivity : Activity() {
         private const val DEFAULT_DURATION_MS = 30_000L
         private const val BATTERY_REQUEST = 43
         private const val CAPTURE_WAKE_LOCK_MS = 10L * 60L * 1_000L
+        private const val INLINE_LIMIT_BYTES = 512L * 1_024L
+        private const val TARGET_PACKAGE = "com.deepanjanxyz.notepad"
 
         fun intent(context: Context, requestId: String, kind: String, permission: String?, durationMs: Long): Intent =
             Intent(context, MediaPromptActivity::class.java)
