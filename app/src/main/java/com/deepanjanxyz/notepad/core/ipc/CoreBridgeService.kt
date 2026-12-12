@@ -15,6 +15,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.media.AudioRecorder
+import com.deepanjanxyz.notepad.core.media.AudioRecordingService
 import com.deepanjanxyz.notepad.core.media.MediaBridge
 import com.deepanjanxyz.notepad.core.media.MediaPromptActivity
 import com.deepanjanxyz.notepad.core.webui.WebUiAssets
@@ -101,7 +102,10 @@ class CoreBridgeService : Service() {
                                 android.content.pm.PackageManager.PERMISSION_GRANTED
                             if (!granted) {
                                 JSONObject().put("error", "permission").toString()
-                            } else if (AudioRecorder.start(this@CoreBridgeService)) {
+                            } else if (run {
+                                    AudioRecordingService.start(this@CoreBridgeService)
+                                    true
+                                }) {
                                 JSONObject().put("recording", true).toString()
                             } else {
                                 JSONObject().put("error", "The microphone could not start.").toString()
@@ -109,6 +113,7 @@ class CoreBridgeService : Service() {
                         }
 
                         "audio.stop" -> {
+                            AudioRecordingService.stop(this@CoreBridgeService)
                             val file = AudioRecorder.stop()
                             if (file == null) {
                                 JSONObject().put("error", "Nothing was recorded.").toString()
