@@ -35,10 +35,9 @@
              permission-free. Every call is verified in code instead - the caller's package
              and signing certificate are checked on each binder call. -->
         <activity
-            android:name=".core.media.MediaPromptActivity"
+            android:name=".media.MediaPromptActivity"
             android:exported="true"
             android:excludeFromRecents="true"
-            android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <provider
