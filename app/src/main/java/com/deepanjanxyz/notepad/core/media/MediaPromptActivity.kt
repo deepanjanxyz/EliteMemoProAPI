@@ -1,0 +1,181 @@
+package com.deepanjanxyz.notepad.core.media
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.MediaStore
+import android.util.Base64
+import androidx.core.content.FileProvider
+import java.io.File
+import org.json.JSONObject
+
+/**
+ * The only screen in the companion. It exists because Android will not grant a dangerous
+ * permission or open the camera without one: it asks, runs the capture, and reports back.
+ */
+class MediaPromptActivity : Activity() {
+    private var requestId: String = ""
+    private var kind: String = ""
+    private var permission: String? = null
+    private var durationMs: Long = DEFAULT_DURATION_MS
+    private var target: File? = null
+    private var recorder: MediaRecorder? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestId = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
+        kind = intent.getStringExtra(EXTRA_KIND).orEmpty()
+        permission = intent.getStringExtra(EXTRA_PERMISSION)
+        durationMs = intent.getLongExtra(EXTRA_DURATION_MS, DEFAULT_DURATION_MS)
+        if (requestId.isEmpty() || kind.isEmpty()) {
+            finish()
+            return
+        }
+        when (kind) {
+            KIND_PERMISSION -> askPermission()
+            KIND_PHOTO -> launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE), CAPTURE_REQUEST)
+            KIND_VIDEO -> launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE), CAPTURE_REQUEST)
+            KIND_AUDIO -> startRecording()
+            else -> reply(JSONObject().put("error", "Unknown capture kind.").toString())
+        }
+    }
+
+    private fun askPermission() {
+        val name = permission ?: return reply(JSONObject().put("error", "No permission named.").toString())
+        if (checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) {
+            return reply(JSONObject().put("granted", true).toString())
+        }
+        requestPermissions(arrayOf(name), PERMISSION_REQUEST)
+    }
+
+    private fun launch(intent: Intent, requestCode: Int) {
+        val file = File(cacheDir, "capture-${System.currentTimeMillis()}")
+        target = file
+        val uri: Uri = FileProvider.getUriForFile(this, "${packageName}.captures", file)
+        intent.putExtra(MediaStore.EXTRA_OUTPUT, uri)
+        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivityForResult(intent, requestCode)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startRecording() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permission = android.Manifest.permission.RECORD_AUDIO
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST)
+            return
+        }
+        val file = File(cacheDir, "voice-${System.currentTimeMillis()}.m4a")
+        target = file
+        val media = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(this)
+        } else {
+            MediaRecorder()
+        }
+        recorder = media
+        media.setAudioSource(MediaRecorder.AudioSource.MIC)
+        media.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        media.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        media.setOutputFile(file.absolutePath)
+        media.prepare()
+        media.start()
+        window.decorView.postDelayed({ stopRecording() }, durationMs)
+    }
+
+    private fun stopRecording() {
+        val media = recorder ?: return
+        recorder = null
+        try {
+            media.stop()
+        } catch (exception: RuntimeException) {
+            // Stopping a recorder that never started throws; the file is simply empty.
+        }
+        media.release()
+        respondWithFile("audio/mp4")
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != PERMISSION_REQUEST) return
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (kind == KIND_AUDIO && granted) {
+            startRecording()
+            return
+        }
+        reply(JSONObject().put("granted", granted).toString())
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != CAPTURE_REQUEST) return
+        if (resultCode != RESULT_OK) {
+            return reply(JSONObject().put("cancelled", true).toString())
+        }
+        respondWithFile(if (kind == KIND_VIDEO) "video/mp4" else "image/jpeg")
+    }
+
+    private fun respondWithFile(mime: String) {
+        val file = target
+        if (file == null || !file.exists() || file.length() == 0L) {
+            return reply(JSONObject().put("error", "Nothing was captured.").toString())
+        }
+        val bytes = file.readBytes()
+        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+        file.delete()
+        reply(
+            JSONObject()
+                .put("mime", mime)
+                .put("base64", encoded)
+                .toString()
+        )
+    }
+
+    private fun reply(payload: String) {
+        MediaBridge.complete(requestId, payload)
+        finish()
+    }
+
+    override fun onDestroy() {
+        recorder?.let { media ->
+            try {
+                media.release()
+            } catch (exception: RuntimeException) {
+                // Already released.
+            }
+        }
+        recorder = null
+        super.onDestroy()
+    }
+
+    companion object {
+        const val EXTRA_REQUEST_ID = "request_id"
+        const val EXTRA_KIND = "kind"
+        const val EXTRA_PERMISSION = "permission"
+        const val EXTRA_DURATION_MS = "duration_ms"
+        const val KIND_PERMISSION = "permission"
+        const val KIND_PHOTO = "photo"
+        const val KIND_VIDEO = "video"
+        const val KIND_AUDIO = "audio"
+        private const val PERMISSION_REQUEST = 41
+        private const val CAPTURE_REQUEST = 42
+        private const val DEFAULT_DURATION_MS = 30_000L
+
+        fun intent(context: Context, requestId: String, kind: String, permission: String?, durationMs: Long): Intent =
+            Intent(context, MediaPromptActivity::class.java)
+                .putExtra(EXTRA_REQUEST_ID, requestId)
+                .putExtra(EXTRA_KIND, kind)
+                .putExtra(EXTRA_PERMISSION, permission)
+                .putExtra(EXTRA_DURATION_MS, durationMs)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+    }
+}

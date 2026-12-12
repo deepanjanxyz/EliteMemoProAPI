@@ -33,6 +33,23 @@
              Elite Memo Pro to declare a permission of its own, and it must stay
              permission-free. Every call is verified in code instead - the caller's package
              and signing certificate are checked on each binder call. -->
+        <activity
+            android:name=".core.media.MediaPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.captures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/capture_paths" />
+        </provider>
+
         <service
             android:name=".ipc.CoreBridgeService"
             android:exported="true">

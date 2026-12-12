@@ -14,6 +14,8 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.media.MediaBridge
+import com.deepanjanxyz.notepad.core.media.MediaPromptActivity
 import com.deepanjanxyz.notepad.core.webui.WebUiAssets
 import com.deepanjanxyz.notepad.core.webui.WebUiWriteBridge
 import com.deepanjanxyz.notepad.core.webui.WebUiCredentials
@@ -85,6 +87,39 @@ class CoreBridgeService : Service() {
                 ?: throw SecurityException("No active session for this caller.")
             val name = requireNotNull(capability) { "A capability name is required." }
             val validRequestId = requireNotNull(requestId) { "A request ID is required." }
+            if (name == MEDIA_CAPTURE_CAPABILITY) {
+                val kind = payload.optString("kind")
+                if (kind.isEmpty()) {
+                    replyCapability(session, name, validRequestId, ERROR_INVALID_REQUEST, "{}")
+                    return
+                }
+                val mediaId = java.util.UUID.randomUUID().toString()
+                val deferred = MediaBridge.register(mediaId)
+                val started = runCatching {
+                    startActivity(
+                        MediaPromptActivity.intent(
+                            this,
+                            mediaId,
+                            kind,
+                            payload.optString("permission").ifEmpty { null },
+                            payload.optLong("durationMs", 30_000L)
+                        )
+                    )
+                }
+                if (started.isFailure) {
+                    replyCapability(
+                        session,
+                        name,
+                        validRequestId,
+                        ERROR_INVALID_REQUEST,
+                        errorPayload("The capture screen could not be opened.")
+                    )
+                    return
+                }
+                val result = kotlinx.coroutines.runBlocking { MediaBridge.await(mediaId, deferred) }
+                replyCapability(session, name, validRequestId, STATUS_OK, result)
+                return
+            }
             if (name == WRITE_RESULT_CAPABILITY) {
                 val reply = runCatching { JSONObject(payloadJson.orEmpty()) }.getOrNull()
                 val writeId = reply?.optString("requestId").orEmpty()
@@ -445,6 +480,7 @@ class CoreBridgeService : Service() {
         const val MAX_CONCURRENT_REQUESTS = 4
         const val WEB_CAPABILITY = "web.ui"
         const val WEB_NOTE_CAPABILITY = "web.note.title"
+        const val MEDIA_CAPTURE_CAPABILITY = "media.capture"
         const val WRITE_CAPABILITY = "notes.write"
         const val WRITE_RESULT_CAPABILITY = "notes.write.result"
         const val STATUS_OK = 0
