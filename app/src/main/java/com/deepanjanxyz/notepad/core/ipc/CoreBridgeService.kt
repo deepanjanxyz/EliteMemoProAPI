@@ -88,7 +88,9 @@ class CoreBridgeService : Service() {
             val name = requireNotNull(capability) { "A capability name is required." }
             val validRequestId = requireNotNull(requestId) { "A request ID is required." }
             if (name == MEDIA_CAPTURE_CAPABILITY) {
-                val kind = payload.optString("kind")
+                val media = runCatching { JSONObject(payloadJson.orEmpty()) }
+                    .getOrElse { JSONObject() }
+                val kind = media.optString("kind")
                 if (kind.isEmpty()) {
                     replyCapability(session, name, validRequestId, ERROR_INVALID_REQUEST, "{}")
                     return
@@ -101,8 +103,8 @@ class CoreBridgeService : Service() {
                             this,
                             mediaId,
                             kind,
-                            payload.optString("permission").ifEmpty { null },
-                            payload.optLong("durationMs", 30_000L)
+                            media.optString("permission").ifEmpty { null },
+                            media.optLong("durationMs", 30_000L)
                         )
                     )
                 }
