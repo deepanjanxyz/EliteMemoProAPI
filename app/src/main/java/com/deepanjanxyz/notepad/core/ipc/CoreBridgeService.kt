@@ -100,7 +100,7 @@ class CoreBridgeService : Service() {
                 val started = runCatching {
                     startActivity(
                         MediaPromptActivity.intent(
-                            this,
+                            this@CoreBridgeService,
                             mediaId,
                             kind,
                             media.optString("permission").ifEmpty { null },
