@@ -66,6 +66,34 @@ object AudioRecorder {
         return if (file != null && file.exists() && file.length() > 0L) file else null
     }
 
+    /** Pauses the current recording; the file keeps growing when it resumes. */
+    fun pause(): Boolean {
+        val media = recorder ?: return false
+        return try {
+            media.pause()
+            true
+        } catch (exception: RuntimeException) {
+            false
+        }
+    }
+
+    fun resume(): Boolean {
+        val media = recorder ?: return false
+        return try {
+            media.resume()
+            true
+        } catch (exception: RuntimeException) {
+            false
+        }
+    }
+
+    /** Peak amplitude of the last buffer, so the app can draw the real waveform. */
+    fun level(): Int = try {
+        recorder?.maxAmplitude ?: 0
+    } catch (exception: RuntimeException) {
+        0
+    }
+
     fun cancel() {
         recorder?.let { media ->
             try {

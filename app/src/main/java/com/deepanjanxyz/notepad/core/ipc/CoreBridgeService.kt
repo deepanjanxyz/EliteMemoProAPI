@@ -95,7 +95,7 @@ class CoreBridgeService : Service() {
                 val kind = media.optString("kind")
 
                 // Start and stop are driven by the app's own screen; no invisible activity.
-                if (kind == "audio.start" || kind == "audio.stop" || kind == "audio.cancel") {
+                if (kind.startsWith("audio.")) {
                     val reply = when (kind) {
                         "audio.start" -> {
                             val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -135,6 +135,18 @@ class CoreBridgeService : Service() {
                                     .toString()
                             }
                         }
+
+                        "audio.pause" -> JSONObject()
+                            .put("paused", AudioRecorder.pause())
+                            .toString()
+
+                        "audio.resume" -> JSONObject()
+                            .put("resumed", AudioRecorder.resume())
+                            .toString()
+
+                        "audio.level" -> JSONObject()
+                            .put("level", AudioRecorder.level())
+                            .toString()
 
                         else -> {
                             AudioRecorder.cancel()
