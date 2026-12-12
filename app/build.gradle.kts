@@ -15,8 +15,8 @@ android {
         applicationId = "com.deepanjanxyz.notepad.core"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "alpha15"
+        versionCode = 14
+        versionName = "alpha16"
     }
 
     buildFeatures {

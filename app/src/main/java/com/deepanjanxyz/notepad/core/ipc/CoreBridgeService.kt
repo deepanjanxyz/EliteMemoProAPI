@@ -14,6 +14,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
+import com.deepanjanxyz.notepad.core.media.AudioRecorder
 import com.deepanjanxyz.notepad.core.media.MediaBridge
 import com.deepanjanxyz.notepad.core.media.MediaPromptActivity
 import com.deepanjanxyz.notepad.core.webui.WebUiAssets
@@ -91,6 +92,53 @@ class CoreBridgeService : Service() {
                 val media = runCatching { JSONObject(payloadJson.orEmpty()) }
                     .getOrElse { JSONObject() }
                 val kind = media.optString("kind")
+
+                // Start and stop are driven by the app's own screen; no invisible activity.
+                if (kind == "audio.start" || kind == "audio.stop" || kind == "audio.cancel") {
+                    val reply = when (kind) {
+                        "audio.start" -> {
+                            val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (!granted) {
+                                JSONObject().put("error", "permission").toString()
+                            } else if (AudioRecorder.start(this@CoreBridgeService)) {
+                                JSONObject().put("recording", true).toString()
+                            } else {
+                                JSONObject().put("error", "The microphone could not start.").toString()
+                            }
+                        }
+
+                        "audio.stop" -> {
+                            val file = AudioRecorder.stop()
+                            if (file == null) {
+                                JSONObject().put("error", "Nothing was recorded.").toString()
+                            } else {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    this@CoreBridgeService,
+                                    "${packageName}.captures",
+                                    file
+                                )
+                                grantUriPermission(
+                                    "com.deepanjanxyz.notepad",
+                                    uri,
+                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                )
+                                JSONObject()
+                                    .put("uri", uri.toString())
+                                    .put("mime", "audio/mp4")
+                                    .put("bytes", file.length())
+                                    .toString()
+                            }
+                        }
+
+                        else -> {
+                            AudioRecorder.cancel()
+                            JSONObject().put("cancelled", true).toString()
+                        }
+                    }
+                    replyCapability(session, name, validRequestId, STATUS_OK, reply)
+                    return
+                }
                 if (kind.isEmpty()) {
                     replyCapability(session, name, validRequestId, ERROR_INVALID_REQUEST, "{}")
                     return
