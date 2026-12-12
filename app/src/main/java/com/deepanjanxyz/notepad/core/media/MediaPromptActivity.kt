@@ -31,11 +31,15 @@ class MediaPromptActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!isCallerTrusted()) {
+            finish()
+            return
+        }
         requestId = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
         kind = intent.getStringExtra(EXTRA_KIND).orEmpty()
         permission = intent.getStringExtra(EXTRA_PERMISSION)
         durationMs = intent.getLongExtra(EXTRA_DURATION_MS, DEFAULT_DURATION_MS)
-        if (requestId.isEmpty() || kind.isEmpty()) {
+        if (kind.isEmpty()) {
             finish()
             return
         }
@@ -197,9 +201,41 @@ class MediaPromptActivity : Activity() {
         )
     }
 
+    /**
+     * Only Elite Memo Pro may drive this screen. It is exported so the app can start it from
+     * the foreground - a background service may not - and the certificate is checked here.
+     */
+    private fun isCallerTrusted(): Boolean {
+        val caller = callingPackage ?: return false
+        if (caller != TARGET_PACKAGE) return false
+        val theirs = signerDigests(caller) ?: return false
+        val ours = signerDigests(packageName) ?: return false
+        return theirs == ours
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerDigests(packageName: String): Set<String>? = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+        }
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }.orEmpty()
+        signatures.mapTo(mutableSetOf()) { signature ->
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(signature.toByteArray())
+                .joinToString("") { byte -> "%02X".format(byte) }
+        }
+    }.getOrNull()
+
     private fun reply(payload: String) {
         releaseWakeLock()
-        MediaBridge.complete(requestId, payload)
+        if (requestId.isNotEmpty()) MediaBridge.complete(requestId, payload)
+        setResult(RESULT_OK, Intent().putExtra(RESULT_PAYLOAD, payload))
         finish()
     }
 
@@ -225,6 +261,7 @@ class MediaPromptActivity : Activity() {
         const val KIND_VIDEO = "video"
         const val KIND_AUDIO = "audio"
         const val KIND_BATTERY = "battery"
+        const val RESULT_PAYLOAD = "payload"
         private const val PERMISSION_REQUEST = 41
         private const val CAPTURE_REQUEST = 42
         private const val DEFAULT_DURATION_MS = 30_000L

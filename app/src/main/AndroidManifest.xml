@@ -36,7 +36,7 @@
              and signing certificate are checked on each binder call. -->
         <activity
             android:name=".core.media.MediaPromptActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
