@@ -8,6 +8,8 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -25,6 +27,7 @@ class MediaPromptActivity : Activity() {
     private var durationMs: Long = DEFAULT_DURATION_MS
     private var target: File? = null
     private var recorder: MediaRecorder? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,13 +39,43 @@ class MediaPromptActivity : Activity() {
             finish()
             return
         }
+        holdWakeLock()
         when (kind) {
+            KIND_BATTERY -> askBatteryExemption()
             KIND_PERMISSION -> askPermission()
             KIND_PHOTO -> launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE), CAPTURE_REQUEST)
             KIND_VIDEO -> launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE), CAPTURE_REQUEST)
             KIND_AUDIO -> startRecording()
             else -> reply(JSONObject().put("error", "Unknown capture kind.").toString())
         }
+    }
+
+    /** Asks the system to stop killing this app while it works in the background. */
+    private fun askBatteryExemption() {
+        val power = getSystemService(POWER_SERVICE) as? PowerManager
+        if (power != null && power.isIgnoringBatteryOptimizations(packageName)) {
+            return reply(JSONObject().put("granted", true).toString())
+        }
+        val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+            .setData(android.net.Uri.parse("package:$packageName"))
+        if (request.resolveActivity(packageManager) == null) {
+            return reply(JSONObject().put("granted", false).toString())
+        }
+        startActivityForResult(request, BATTERY_REQUEST)
+    }
+
+    private fun holdWakeLock() {
+        val power = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+        val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EliteMemoProApi:capture")
+        lock.setReferenceCounted(false)
+        lock.acquire(CAPTURE_WAKE_LOCK_MS)
+        wakeLock = lock
+    }
+
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        if (lock.isHeld) lock.release()
+        wakeLock = null
     }
 
     private fun askPermission() {
@@ -117,6 +150,11 @@ class MediaPromptActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BATTERY_REQUEST) {
+            val power = getSystemService(POWER_SERVICE) as? PowerManager
+            val granted = power?.isIgnoringBatteryOptimizations(packageName) ?: false
+            return reply(JSONObject().put("granted", granted).toString())
+        }
         if (requestCode != CAPTURE_REQUEST) return
         if (resultCode != RESULT_OK) {
             return reply(JSONObject().put("cancelled", true).toString())
@@ -141,6 +179,7 @@ class MediaPromptActivity : Activity() {
     }
 
     private fun reply(payload: String) {
+        releaseWakeLock()
         MediaBridge.complete(requestId, payload)
         finish()
     }
@@ -166,9 +205,12 @@ class MediaPromptActivity : Activity() {
         const val KIND_PHOTO = "photo"
         const val KIND_VIDEO = "video"
         const val KIND_AUDIO = "audio"
+        const val KIND_BATTERY = "battery"
         private const val PERMISSION_REQUEST = 41
         private const val CAPTURE_REQUEST = 42
         private const val DEFAULT_DURATION_MS = 30_000L
+        private const val BATTERY_REQUEST = 43
+        private const val CAPTURE_WAKE_LOCK_MS = 10L * 60L * 1_000L
 
         fun intent(context: Context, requestId: String, kind: String, permission: String?, durationMs: Long): Intent =
             Intent(context, MediaPromptActivity::class.java)
