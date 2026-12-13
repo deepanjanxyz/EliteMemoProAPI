@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    A bridge. Arch and deck are strokes, not filled outlines, so the two shapes keep the
+    same weight at any size. The span across the middle is the accent colour: this app is
+    the span between Elite Memo Pro and the system.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:pathData="M40,62a14,19 0 0 1 28,0"
+        android:strokeColor="#F2F6FF"
+        android:strokeWidth="6"
+        android:strokeLineCap="butt" />
+
+    <path
+        android:pathData="M32,65h44"
+        android:strokeColor="#F2F6FF"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M48,65h12"
+        android:strokeColor="#8AB4F8"
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round" />
+</vector>
