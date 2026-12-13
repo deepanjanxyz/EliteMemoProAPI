@@ -97,7 +97,20 @@ class CoreBridgeService : Service() {
                 // Start and stop are driven by the app's own screen; no invisible activity.
                 if (kind.startsWith("audio.")) {
                     val reply = when (kind) {
-                        "audio.start" -> startAudioRecording()
+                        "audio.start" -> {
+                            val granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (!granted) {
+                                JSONObject().put("error", "permission").toString()
+                            } else if (run {
+                                    AudioRecordingService.start(this@CoreBridgeService)
+                                    true
+                                }) {
+                                JSONObject().put("recording", true).toString()
+                            } else {
+                                JSONObject().put("error", "The microphone could not start.").toString()
+                            }
+                        }
 
                         "audio.stop" -> {
                             AudioRecordingService.stop(this@CoreBridgeService)
@@ -391,51 +404,6 @@ class CoreBridgeService : Service() {
         }
     }
 
-    /**
-     * Starts the live recorder. If the companion does not yet hold the microphone
-     * permission, opens MediaPromptActivity so the system dialog is shown by this
-     * process (Elite Memo Pro API). The main app never declares RECORD_AUDIO.
-     */
-    private fun startAudioRecording(): String {
-        val hasPermission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!hasPermission) {
-            val mediaId = java.util.UUID.randomUUID().toString()
-            val deferred = MediaBridge.register(mediaId)
-            val launched = runCatching {
-                startActivity(
-                    MediaPromptActivity.intent(
-                        this,
-                        mediaId,
-                        MediaPromptActivity.KIND_PERMISSION,
-                        android.Manifest.permission.RECORD_AUDIO,
-                        0L
-                    )
-                )
-            }
-            if (launched.isFailure) {
-                return JSONObject().put("error", "permission").toString()
-            }
-            val resultJson = kotlinx.coroutines.runBlocking {
-                MediaBridge.await(mediaId, deferred)
-            }
-            val granted = runCatching {
-                JSONObject(resultJson).optBoolean("granted", false)
-            }.getOrDefault(false)
-            if (!granted) {
-                return JSONObject().put("error", "permission").toString()
-            }
-        }
-        return if (run {
-                AudioRecordingService.start(this)
-                true
-            }) {
-            JSONObject().put("recording", true).toString()
-        } else {
-            JSONObject().put("error", "The microphone could not start.").toString()
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         val container = (application as CoreApplication).container
@@ -449,18 +417,48 @@ class CoreBridgeService : Service() {
         webWrites = container.webWrites
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder? =
+        if (intent?.action == BIND_ACTION) binder else null
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        sessions.disconnectAll()
+        return super.onUnbind(intent)
+    }
 
     override fun onDestroy() {
+        sessions.disconnectAll()
         serviceScope.cancel()
         super.onDestroy()
     }
 
-    private fun verifyCaller(callerUid: Int): CallerIdentity =
-        callerVerifier.verify(callerUid)
+    private fun forwardTitleEdit(
+        session: ActiveBridgeSession,
+        noteId: String,
+        title: String
+    ): Boolean = try {
+        val payload = JSONObject().put("id", noteId).put("title", title).toString()
+        session.callback.onCapabilityResult(WEB_NOTE_CAPABILITY, "", STATUS_OK, payload)
+        true
+    } catch (exception: RemoteException) {
+        android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+        false
+    }
+
+    /** Sends a write to the app and blocks this client thread until it answers. */
+    private fun forwardWrite(session: ActiveBridgeSession, payloadJson: String): String? {
+        val requestId = java.util.UUID.randomUUID().toString()
+        val deferred = webWrites.register(requestId)
+        return try {
+            session.callback.onCapabilityResult(WRITE_CAPABILITY, requestId, STATUS_OK, payloadJson)
+            kotlinx.coroutines.runBlocking { webWrites.await(requestId, deferred) }
+        } catch (exception: RemoteException) {
+            webWrites.fail(requestId, "Elite Memo Pro is not connected.")
+            null
+        }
+    }
 
     private fun replyCapability(
-        session: BridgeSession,
+        session: ActiveBridgeSession,
         capability: String,
         requestId: String,
         status: Int,
@@ -469,50 +467,92 @@ class CoreBridgeService : Service() {
         try {
             session.callback.onCapabilityResult(capability, requestId, status, payloadJson)
         } catch (exception: RemoteException) {
-            android.util.Log.w(TAG, "Caller disconnected before the capability reply.")
+            android.util.Log.w(TAG, "The connected Pro client is no longer available.")
         }
     }
 
-    private fun notifyError(session: BridgeSession, requestId: String, code: Int, message: String) {
-        try {
-            session.callback.onError(requestId, code, message)
-        } catch (exception: RemoteException) {
-            android.util.Log.w(TAG, "Caller disconnected before the error reply.")
+    private fun configure(payload: JSONObject): String? {
+        val port = payload.optInt("port", 0)
+        if (port != 0) {
+            if (port < WebUiCredentials.MIN_PORT || port > WebUiCredentials.MAX_PORT) {
+                return "Choose a port between ${WebUiCredentials.MIN_PORT} and " +
+                    "${WebUiCredentials.MAX_PORT}."
+            }
+            webCredentials.setPort(port)
         }
+        val password = payload.optString("password")
+        if (password.isNotEmpty()) {
+            if (password.length < WebUiCredentials.MIN_PASSWORD_LENGTH) {
+                return "The password needs at least " +
+                    "${WebUiCredentials.MIN_PASSWORD_LENGTH} characters."
+            }
+            webCredentials.setPassword(password)
+        }
+        if (!webCredentials.hasPassword()) {
+            return "Set a password before sharing your notes."
+        }
+        return null
     }
-
-    private fun forwardTitleEdit(session: BridgeSession, noteId: String, title: String) {
-        // Kept for web UI title edits; implementation lives in the original service helpers.
-    }
-
-    private fun forwardWrite(session: BridgeSession, payload: String): String {
-        return "{}"
-    }
-
-    private fun configure(payload: JSONObject): String? = null
-
-    private fun parseHeaders(headersJson: String): Map<String, String> {
-        val json = runCatching { JSONObject(headersJson) }.getOrNull() ?: return emptyMap()
-        val map = mutableMapOf<String, String>()
-        json.keys().forEach { key -> map[key] = json.optString(key) }
-        return map
-    }
-
-    private fun statusPayload(url: String): String =
-        JSONObject().put("url", url).toString()
 
     private fun errorPayload(message: String): String =
         JSONObject().put("error", message).toString()
 
-    companion object {
-        private const val TAG = "CoreBridgeService"
-        private const val MAX_CONCURRENT_REQUESTS = 4
-        private const val WEB_CAPABILITY = "web.ui"
-        private const val MEDIA_CAPTURE_CAPABILITY = "media.capture"
-        private const val WRITE_RESULT_CAPABILITY = "notes.write.result"
-        private const val ACTION_SHARE = "share"
-        private const val ACTION_START = "start"
-        private const val ACTION_STOP = "stop"
-        private const val STATUS_OK = 0
+    private fun statusPayload(url: String): String =
+        JSONObject()
+            .put("url", url)
+            .put("notes", webNotes.size)
+            .put("fingerprint", webServer.fingerprint())
+            .toString()
+
+    private fun verifyCaller(uid: Int) =
+        callerVerifier.verifyCallingUid(uid)
+            ?: throw SecurityException("Caller must be Elite Memo Pro signed with Core's certificate.")
+
+    private fun parseHeaders(headersJson: String): Map<String, String> {
+        require(headersJson.length <= NetworkCapabilityPolicy.MAX_HEADERS_LENGTH) {
+            "Request headers are too large."
+        }
+        val json = try {
+            JSONObject(headersJson)
+        } catch (exception: JSONException) {
+            throw IllegalArgumentException("Request headers must be a JSON object.", exception)
+        }
+        val headers = mutableMapOf<String, String>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val name = keys.next()
+            val value = json.opt(name)
+            require(value is String) { "HTTP header values must be strings." }
+            headers[name] = value
+        }
+        return headers
+    }
+
+    private fun notifyError(
+        session: ActiveBridgeSession,
+        requestId: String,
+        code: Int,
+        message: String
+    ) {
+        try {
+            session.callback.onError(requestId, code, message)
+        } catch (exception: RemoteException) {
+            android.util.Log.w(TAG, "The connected Pro client is no longer available.")
+        }
+    }
+
+    private companion object {
+        const val BIND_ACTION = "com.deepanjanxyz.notepad.core.BIND_CORE"
+        const val TAG = "CoreBridgeService"
+        const val MAX_CONCURRENT_REQUESTS = 4
+        const val WEB_CAPABILITY = "web.ui"
+        const val WEB_NOTE_CAPABILITY = "web.note.title"
+        const val MEDIA_CAPTURE_CAPABILITY = "media.capture"
+        const val WRITE_CAPABILITY = "notes.write"
+        const val WRITE_RESULT_CAPABILITY = "notes.write.result"
+        const val STATUS_OK = 0
+        const val ACTION_SHARE = "share"
+        const val ACTION_START = "start"
+        const val ACTION_STOP = "stop"
     }
 }
