@@ -102,7 +102,14 @@ class MediaPromptActivity : Activity() {
         window.decorView.post {
             if (isFinishing || isDestroyed) return@post
             if (checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) {
-                reply(JSONObject().put("granted", true).toString())
+                // The grant can land while this block is still queued. A plain permission
+                // request answers with the grant, but an audio request still has to record,
+                // otherwise the caller is told it may record and never gets a file.
+                if (kind == KIND_PERMISSION) {
+                    reply(JSONObject().put("granted", true).toString())
+                } else {
+                    startRecording()
+                }
             } else {
                 requestPermissions(arrayOf(name), PERMISSION_REQUEST)
             }
