@@ -1,0 +1,4 @@
+<resources>
+    <!-- Deep navy from the app's own chrome, so the icon sits with the status bar. -->
+    <color name="ic_launcher_background">#1B2A4A</color>
+</resources>
