@@ -73,7 +73,12 @@ class CoreBridgeService : Service() {
 
         override fun getCapabilities(): String {
             verifyCaller(Binder.getCallingUid())
-            return JSONArray().put(WEB_CAPABILITY).toString()
+            return JSONArray()
+                .put(WEB_CAPABILITY)
+                .put(MEDIA_CAPTURE_CAPABILITY)
+                .put(INSTALL_STATE_CAPABILITY)
+                .put(WRITE_CAPABILITY)
+                .toString()
         }
 
         override fun invoke(
@@ -377,8 +382,23 @@ class CoreBridgeService : Service() {
 
             serviceScope.launch {
                 try {
-                    releaseInstaller.install(validUrl, validLabel)
+                    releaseInstaller.install(validUrl, validLabel) { progress ->
+                        replyCapability(
+                            session,
+                            INSTALL_STATE_CAPABILITY,
+                            validRequestId,
+                            STATUS_OK,
+                            installProgressPayload(progress)
+                        )
+                    }
                     session.callback.onInstallPrompted(validRequestId, validLabel)
+                } catch (exception: InstallPermissionRequiredException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        INSTALL_PERMISSION_REQUIRED
+                    )
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: IllegalArgumentException) {
@@ -504,6 +524,14 @@ class CoreBridgeService : Service() {
             .put("fingerprint", webServer.fingerprint())
             .toString()
 
+    private fun installProgressPayload(progress: InstallProgress): String =
+        JSONObject()
+            .put("stage", progress.stage)
+            .put("bytes", progress.bytes)
+            .put("total", progress.total)
+            .put("path", progress.path)
+            .toString()
+
     private fun verifyCaller(uid: Int) =
         callerVerifier.verifyCallingUid(uid)
             ?: throw SecurityException("Caller must be Elite Memo Pro signed with Core's certificate.")
@@ -550,6 +578,8 @@ class CoreBridgeService : Service() {
         const val MEDIA_CAPTURE_CAPABILITY = "media.capture"
         const val WRITE_CAPABILITY = "notes.write"
         const val WRITE_RESULT_CAPABILITY = "notes.write.result"
+        const val INSTALL_STATE_CAPABILITY = "install.state"
+        const val INSTALL_PERMISSION_REQUIRED = "install.permission_required"
         const val STATUS_OK = 0
         const val ACTION_SHARE = "share"
         const val ACTION_START = "start"
