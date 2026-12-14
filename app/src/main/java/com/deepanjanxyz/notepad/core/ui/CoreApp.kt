@@ -1,9 +1,11 @@
 package com.deepanjanxyz.notepad.core.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -302,5 +304,11 @@ private fun openInstallSettings(context: android.content.Context) {
     } else {
         Intent(Settings.ACTION_SECURITY_SETTINGS)
     }
-    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (exception: ActivityNotFoundException) {
+        Log.w(TAG, "No install-settings screen on this device.", exception)
+    }
 }
+
+private const val TAG = "CoreApp"
