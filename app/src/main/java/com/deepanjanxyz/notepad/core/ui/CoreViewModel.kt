@@ -10,19 +10,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 data class CoreUiState(
-    val isProConnected: Boolean = false
+    val isProConnected: Boolean = false,
+    val installAllowed: Boolean = true
 )
 
-class CoreViewModel(container: CoreContainer) : ViewModel() {
+class CoreViewModel(private val container: CoreContainer) : ViewModel() {
     private val _uiState = MutableStateFlow(CoreUiState())
     val uiState: StateFlow<CoreUiState> = _uiState.asStateFlow()
 
     init {
+        refreshPermissions()
         viewModelScope.launch {
             container.bridgeSessions.connected.collect { connected ->
-                _uiState.value = CoreUiState(isProConnected = connected)
+                _uiState.value = _uiState.value.copy(isProConnected = connected)
             }
         }
+    }
+
+    /** Re-reads the "install unknown apps" grant, e.g. after returning from system settings. */
+    fun refreshPermissions() {
+        _uiState.value = _uiState.value.copy(
+            installAllowed = container.releaseInstaller.isInstallAllowed()
+        )
     }
 
     class Factory(

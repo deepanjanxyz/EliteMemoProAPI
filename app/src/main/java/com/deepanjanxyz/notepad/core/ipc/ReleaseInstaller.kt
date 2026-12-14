@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import com.deepanjanxyz.notepad.core.domain.ipc.InstallPolicy
 import java.io.File
@@ -13,6 +14,18 @@ import java.net.URL
 import java.security.MessageDigest
 import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
+
+/** One step of an install, streamed back to Elite Memo Pro while the download runs. */
+data class InstallProgress(
+    val stage: String,
+    val bytes: Long,
+    val total: Long,
+    val path: String
+)
+
+/** Raised before anything is downloaded when the companion may not install packages. */
+class InstallPermissionRequiredException :
+    IOException("Allow Elite Memo Pro API to install unknown apps first.")
 
 /**
  * Downloads a release APK and hands it to the system installer.
@@ -24,12 +37,24 @@ import javax.net.ssl.HttpsURLConnection
 class ReleaseInstaller(context: Context) {
     private val appContext = context.applicationContext
 
-    fun install(apkUrl: String, versionLabel: String) {
+    fun install(
+        apkUrl: String,
+        versionLabel: String,
+        onProgress: (InstallProgress) -> Unit = {}
+    ) {
         val uri = InstallPolicy.validateUrl(apkUrl)
         InstallPolicy.validateLabel(versionLabel)
-        val apk = download(uri.toString(), InstallPolicy.fileNameFor(versionLabel))
+        // Report the permission step as its own stage so the app can show a clear notice
+        // instead of a spinner that never finishes.
+        if (!isInstallAllowed()) {
+            onProgress(InstallProgress("permission", 0L, -1L, ""))
+            throw InstallPermissionRequiredException()
+        }
+        val apk = download(uri.toString(), InstallPolicy.fileNameFor(versionLabel), onProgress)
+        onProgress(InstallProgress("verifying", apk.length(), apk.length(), apk.absolutePath))
         verifyAgainstManifest(apk, uri.toString())
         verifySignedByReleaseCertificate(apk)
+        onProgress(InstallProgress("ready", apk.length(), apk.length(), apk.absolutePath))
         val contentUri = FileProvider.getUriForFile(
             appContext,
             "${appContext.packageName}.releases",
@@ -147,7 +172,11 @@ class ReleaseInstaller(context: Context) {
             true
         }
 
-    private fun download(url: String, fileName: String): File {
+    private fun download(
+        url: String,
+        fileName: String,
+        onProgress: (InstallProgress) -> Unit
+    ): File {
         val directory = File(appContext.cacheDir, RELEASE_DIRECTORY)
         if (!directory.exists() && !directory.mkdirs()) {
             throw IOException("The release cache directory could not be created.")
@@ -167,7 +196,9 @@ class ReleaseInstaller(context: Context) {
             if (status !in 200..299) {
                 throw IOException("The release download failed with HTTP $status.")
             }
+            val total = connection.contentLengthLong.takeIf { it > 0L } ?: -1L
             var written = 0L
+            var lastEmit = 0L
             connection.inputStream.use { input ->
                 target.outputStream().use { output ->
                     val buffer = ByteArray(BUFFER_SIZE)
@@ -179,10 +210,23 @@ class ReleaseInstaller(context: Context) {
                             throw IOException("The release APK is larger than allowed.")
                         }
                         output.write(buffer, 0, read)
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastEmit >= PROGRESS_INTERVAL_MS) {
+                            lastEmit = now
+                            onProgress(
+                                InstallProgress(
+                                    "downloading",
+                                    written,
+                                    total,
+                                    target.absolutePath
+                                )
+                            )
+                        }
                     }
                 }
             }
             if (written == 0L) throw IOException("The release APK was empty.")
+            onProgress(InstallProgress("downloading", written, total, target.absolutePath))
             return target
         } finally {
             connection.disconnect()
@@ -195,6 +239,7 @@ class ReleaseInstaller(context: Context) {
         const val CONNECT_TIMEOUT_MS = 15_000
         const val READ_TIMEOUT_MS = 30_000
         const val BUFFER_SIZE = 8 * 1_024
+        const val PROGRESS_INTERVAL_MS = 150L
     }
 }
 

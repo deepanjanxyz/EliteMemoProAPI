@@ -13,6 +13,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INVALID_REQUEST
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
+import com.deepanjanxyz.notepad.core.service.CompanionService
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.media.AudioRecorder
 import com.deepanjanxyz.notepad.core.media.AudioRecordingService
@@ -73,7 +74,12 @@ class CoreBridgeService : Service() {
 
         override fun getCapabilities(): String {
             verifyCaller(Binder.getCallingUid())
-            return JSONArray().put(WEB_CAPABILITY).toString()
+            return JSONArray()
+                .put(WEB_CAPABILITY)
+                .put(MEDIA_CAPTURE_CAPABILITY)
+                .put(INSTALL_STATE_CAPABILITY)
+                .put(WRITE_CAPABILITY)
+                .toString()
         }
 
         override fun invoke(
@@ -223,7 +229,13 @@ class CoreBridgeService : Service() {
                     webNotes.replaceAll(payload.optString("notes"))
                     webNotes.editEnabled = true
                     val started = runCatching {
-                        if (webServer.isRunning) webServer.address() else webServer.start()
+                        if (webServer.isRunning) {
+                            webServer.address()
+                        } else {
+                            val url = webServer.start()
+                            CompanionService.acquire(this@CoreBridgeService)
+                            url
+                        }
                     }
                     val url = started.getOrNull()
                     if (url == null) {
@@ -252,7 +264,15 @@ class CoreBridgeService : Service() {
                         )
                         return
                     }
-                    val started = runCatching { webServer.start() }
+                    val started = runCatching {
+                        if (webServer.isRunning) {
+                            webServer.address()
+                        } else {
+                            val url = webServer.start()
+                            CompanionService.acquire(this@CoreBridgeService)
+                            url
+                        }
+                    }
                     val url = started.getOrNull()
                     if (url == null) {
                         val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
@@ -270,6 +290,7 @@ class CoreBridgeService : Service() {
 
                 ACTION_STOP -> {
                     webServer.stop()
+                    CompanionService.release(this@CoreBridgeService)
                     replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(""))
                 }
 
@@ -376,9 +397,27 @@ class CoreBridgeService : Service() {
             }
 
             serviceScope.launch {
+                // A download outlives the tap that started it, so the process has to stay up
+                // until it finishes, not only while Elite Memo Pro is in front.
+                CompanionService.acquire(this@CoreBridgeService)
                 try {
-                    releaseInstaller.install(validUrl, validLabel)
+                    releaseInstaller.install(validUrl, validLabel) { progress ->
+                        replyCapability(
+                            session,
+                            INSTALL_STATE_CAPABILITY,
+                            validRequestId,
+                            STATUS_OK,
+                            installProgressPayload(progress)
+                        )
+                    }
                     session.callback.onInstallPrompted(validRequestId, validLabel)
+                } catch (exception: InstallPermissionRequiredException) {
+                    notifyError(
+                        session,
+                        validRequestId,
+                        ERROR_INSTALL,
+                        INSTALL_PERMISSION_REQUIRED
+                    )
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: IllegalArgumentException) {
@@ -398,6 +437,7 @@ class CoreBridgeService : Service() {
                 } catch (exception: RemoteException) {
                     android.util.Log.w(TAG, "The connected Pro client is no longer available.")
                 } finally {
+                    CompanionService.release(this@CoreBridgeService)
                     requestSlots.release()
                 }
             }
@@ -504,6 +544,14 @@ class CoreBridgeService : Service() {
             .put("fingerprint", webServer.fingerprint())
             .toString()
 
+    private fun installProgressPayload(progress: InstallProgress): String =
+        JSONObject()
+            .put("stage", progress.stage)
+            .put("bytes", progress.bytes)
+            .put("total", progress.total)
+            .put("path", progress.path)
+            .toString()
+
     private fun verifyCaller(uid: Int) =
         callerVerifier.verifyCallingUid(uid)
             ?: throw SecurityException("Caller must be Elite Memo Pro signed with Core's certificate.")
@@ -550,6 +598,8 @@ class CoreBridgeService : Service() {
         const val MEDIA_CAPTURE_CAPABILITY = "media.capture"
         const val WRITE_CAPABILITY = "notes.write"
         const val WRITE_RESULT_CAPABILITY = "notes.write.result"
+        const val INSTALL_STATE_CAPABILITY = "install.state"
+        const val INSTALL_PERMISSION_REQUIRED = "install.permission_required"
         const val STATUS_OK = 0
         const val ACTION_SHARE = "share"
         const val ACTION_START = "start"

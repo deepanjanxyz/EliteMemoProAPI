@@ -1,0 +1,6 @@
+- A foreground service keeps downloads and the browser session alive when the screen goes
+  away, so an install no longer fails halfway and the web view stops dropping.
+- Install progress streams back with the real byte count, speed and stage.
+- The microphone prompt opens from the companion's own screen, and a request that already
+  has the grant records instead of returning without a file.
+- The app has an icon and a notification permission for the service.

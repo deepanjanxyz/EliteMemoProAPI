@@ -1,0 +1,22 @@
+Elite Memo Core is the companion app for Elite Memo Pro. It does the jobs that need a
+permission, so the notes app can stay permission-free.
+
+WHAT IT DOES
+
+- Browser workspace: serves your notes to a browser on your own Wi-Fi, behind a password you
+  choose in Elite Memo Pro. You can read, edit, colour and tag notes there, and drawings open
+  in the same editor the phone uses.
+- Release installs: downloads a new version of Elite Memo Pro, checks it against the release
+  manifest and the signing certificate, then hands it to the system installer.
+- Voice capture: records a voice note with the microphone and gives Elite Memo Pro the file,
+  because Android will only ask for the microphone from a visible app.
+- HTTPS for the notes app: Elite Memo Pro holds no network permission of its own; its release
+  metadata and note sync travel through this app.
+
+WHAT IT DOES NOT DO
+
+- It does not read your notes on its own. Nothing is uploaded anywhere: the browser view only
+  answers on your local network, and the snapshot it serves comes from Elite Memo Pro.
+- It keeps no account and collects no analytics.
+
+Elite Memo Pro must be installed and connected. This app is not a notes app by itself.

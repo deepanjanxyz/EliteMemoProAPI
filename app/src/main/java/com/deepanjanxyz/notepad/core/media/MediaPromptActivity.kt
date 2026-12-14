@@ -87,7 +87,33 @@ class MediaPromptActivity : Activity() {
         if (checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) {
             return reply(JSONObject().put("granted", true).toString())
         }
-        requestPermissions(arrayOf(name), PERMISSION_REQUEST)
+        requestPermissionNow(name)
+    }
+
+    /**
+     * Asks once the window is attached to the window manager.
+     *
+     * On several Android versions a request made straight from `onCreate` on a translucent
+     * activity is dropped before the activity has a window, so the dialog never appears.
+     * Posting it to the decor view guarantees there is a visible host for the prompt.
+     */
+    private fun requestPermissionNow(name: String) {
+        permission = name
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            if (checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED) {
+                // The grant can land while this block is still queued. A plain permission
+                // request answers with the grant, but an audio request still has to record,
+                // otherwise the caller is told it may record and never gets a file.
+                if (kind == KIND_PERMISSION) {
+                    reply(JSONObject().put("granted", true).toString())
+                } else {
+                    startRecording()
+                }
+            } else {
+                requestPermissions(arrayOf(name), PERMISSION_REQUEST)
+            }
+        }
     }
 
     private fun launch(intent: Intent, requestCode: Int) {
@@ -104,8 +130,7 @@ class MediaPromptActivity : Activity() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            permission = android.Manifest.permission.RECORD_AUDIO
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST)
+            requestPermissionNow(android.Manifest.permission.RECORD_AUDIO)
             return
         }
         val file = File(cacheDir, "voice-${System.currentTimeMillis()}.m4a")
