@@ -13,6 +13,7 @@ import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_INVALID_REQUEST
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_NETWORK
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.ERROR_UNSUPPORTED
 import com.deepanjanxyz.notepad.core.ipc.ICoreBridge.PROTOCOL_VERSION
+import com.deepanjanxyz.notepad.core.service.CompanionService
 import com.deepanjanxyz.notepad.core.webui.WebNoteStore
 import com.deepanjanxyz.notepad.core.media.AudioRecorder
 import com.deepanjanxyz.notepad.core.media.AudioRecordingService
@@ -228,7 +229,13 @@ class CoreBridgeService : Service() {
                     webNotes.replaceAll(payload.optString("notes"))
                     webNotes.editEnabled = true
                     val started = runCatching {
-                        if (webServer.isRunning) webServer.address() else webServer.start()
+                        if (webServer.isRunning) {
+                            webServer.address()
+                        } else {
+                            val url = webServer.start()
+                            CompanionService.acquire(this@CoreBridgeService)
+                            url
+                        }
                     }
                     val url = started.getOrNull()
                     if (url == null) {
@@ -257,7 +264,15 @@ class CoreBridgeService : Service() {
                         )
                         return
                     }
-                    val started = runCatching { webServer.start() }
+                    val started = runCatching {
+                        if (webServer.isRunning) {
+                            webServer.address()
+                        } else {
+                            val url = webServer.start()
+                            CompanionService.acquire(this@CoreBridgeService)
+                            url
+                        }
+                    }
                     val url = started.getOrNull()
                     if (url == null) {
                         val reason = started.exceptionOrNull()?.message ?: "The browser view failed."
@@ -275,6 +290,7 @@ class CoreBridgeService : Service() {
 
                 ACTION_STOP -> {
                     webServer.stop()
+                    CompanionService.release(this@CoreBridgeService)
                     replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(""))
                 }
 
@@ -381,6 +397,9 @@ class CoreBridgeService : Service() {
             }
 
             serviceScope.launch {
+                // A download outlives the tap that started it, so the process has to stay up
+                // until it finishes, not only while Elite Memo Pro is in front.
+                CompanionService.acquire(this@CoreBridgeService)
                 try {
                     releaseInstaller.install(validUrl, validLabel) { progress ->
                         replyCapability(
@@ -418,6 +437,7 @@ class CoreBridgeService : Service() {
                 } catch (exception: RemoteException) {
                     android.util.Log.w(TAG, "The connected Pro client is no longer available.")
                 } finally {
+                    CompanionService.release(this@CoreBridgeService)
                     requestSlots.release()
                 }
             }
