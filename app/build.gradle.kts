@@ -1,19 +1,13 @@
 plugins {
-    id("com.android.application")
+    id("notepad.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.deepanjanxyz.notepad.core"
-    compileSdk {
-        version = release(37) {
-            minorApiLevel = 2
-        }
-    }
 
     defaultConfig {
         applicationId = "com.deepanjanxyz.notepad.core"
-        minSdk = 24
         targetSdk = 37
         versionCode = 18
         versionName = "1.2.0.PoC"
@@ -21,11 +15,6 @@ android {
 
     buildFeatures {
         compose = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildTypes {
