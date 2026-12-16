@@ -1,0 +1,6 @@
+- A foreground service keeps a download and the browser session alive with the screen off.
+- Install progress streams back with the real byte count, speed and stage.
+- A second tap on Install while one is running is ignored.
+- The microphone prompt opens from the companion's own screen, and a grant that lands early
+  still records.
+- New icon, and the first Play listing.

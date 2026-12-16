@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.3.0-alpha01 (versionCode 19) — first alpha
+
+**Code:** [main](https://github.com/deepanjanxyz/EliteMemoProAPI/tree/main)
+**Main app:** [Elite Memo Pro 1.3.0-alpha01](https://github.com/deepanjanxyz/notepad/releases/tag/v1.3.0-alpha01)
+**Release:** [both APKs](https://github.com/deepanjanxyz/EliteMemoProAPI/releases/latest)
+
+### Downloads and the browser session survive the screen going off
+- **A foreground service** holds the process while a release is downloading or the browser view is open, so an install no longer dies halfway and the web view stops dropping when the phone sleeps.
+- **Install progress streams back** with the real byte count, the speed and the stage, instead of a spinner that says nothing.
+- **One install at a time**: a second tap while an APK is downloading or being verified is ignored, so two downloads cannot write over the same file.
+- **A failure says what failed**: a timeout or a disconnect after the permission stage is reported as an error, not as another permission prompt.
+
+### Microphone
+- **The prompt opens from the companion's own screen**, which is the only place Android will ask for the microphone on the app's behalf.
+- **A grant that lands early still records**: if the permission arrives while the request is queued, the recorder starts rather than returning a "granted" with no file behind it.
+
+### Look and feel
+- **New icon**: a bridge, in the app's own navy and accent blue, as an adaptive icon with a themed (monochrome) layer for Android 13 and up.
+- **Store listing**: title, short and full description, the changelog and the screenshots.
+
+### Build and releases
+- **The Android setup lives in convention plugins**, so the app and its modules stop repeating the same block.
+- **One dispatch-only workflow** builds Elite Memo Pro and this companion from source, signs every APK with the release keystore and uploads two artifacts. The automatic alpha workflows are gone, so a push no longer publishes anything by itself.
+
+### Known limits
+- **The tag name lags the code**: `v0.1-alpha18-api-alpha18` still points at an older commit, while the APK attached to it is this build.
+- **The browser view needs Elite Memo Pro 1.3.0-alpha01 or newer**; older builds ship without the workspace engine.
+
 ## v1.2.0.PoC (versionCode 18) — proof of concept
 
 **Code:** [main](https://github.com/deepanjanxyz/EliteMemoProAPI/tree/main)

@@ -9,8 +9,8 @@ android {
     defaultConfig {
         applicationId = "com.deepanjanxyz.notepad.core"
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.2.0.PoC"
+        versionCode = 19
+        versionName = "1.3.0-alpha01"
     }
 
     buildFeatures {
