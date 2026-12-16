@@ -1,5 +1,6 @@
 plugins {
     id("notepad.android.library")
+    id("org.jetbrains.kotlin.android")
 }
 
 android {

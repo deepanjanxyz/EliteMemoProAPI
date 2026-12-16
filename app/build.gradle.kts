@@ -1,5 +1,8 @@
 plugins {
     id("notepad.android.application")
+    // Applied on purpose: with it, AGP uses this Kotlin plugin instead of its built-in
+    // Kotlin support, which is the path that fails to create the Android target.
+    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
