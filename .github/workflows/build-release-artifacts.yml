@@ -75,8 +75,8 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew notepad-src/gradlew
-          ./gradlew --no-daemon --console=plain :app:assembleRelease
-          ( cd notepad-src && ./gradlew --no-daemon --console=plain :app:assembleRelease )
+          ./gradlew --no-daemon --console=plain --stacktrace :app:assembleRelease
+          ( cd notepad-src && ./gradlew --no-daemon --console=plain --stacktrace :app:assembleRelease )
 
       - name: Sign and name the APKs
         env:

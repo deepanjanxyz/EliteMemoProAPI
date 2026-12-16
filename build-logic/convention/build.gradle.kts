@@ -22,6 +22,10 @@ dependencies {
     // Android target against AGP 9. The notes app builds the same way.
     compileOnly(gradleKotlinDsl())
     implementation("com.android.tools.build:gradle:9.5.3")
+    // The convention plugin applies AGP, so AGP's own Kotlin plugin lands on this build's
+    // classpath and not on the root one. Pin it here too, otherwise the older copy AGP
+    // carries is the one that tries to build the Android target.
+    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
 }
 
 gradlePlugin {
