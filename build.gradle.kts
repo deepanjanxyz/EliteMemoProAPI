@@ -9,9 +9,11 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        // AGP 9 compiles Kotlin itself and picks the Kotlin plugin up from this classpath.
-        // Anything older than 2.2.10 still asks for BaseVariant, which AGP 9 removed, so the
-        // version is stated rather than left to whatever AGP carries.
+        // Built-in Kotlin instantiates the Kotlin plugin from this classpath, and that plugin
+        // needs com.android.build.gradle.api.BaseVariant, which AGP 9.5.3 still ships inside
+        // its own jar. It has to be on this classpath too, or the lookup runs in a classloader
+        // that has the Kotlin plugin but not AGP, and the class comes back missing.
+        classpath("com.android.tools.build:gradle:9.5.3")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         // Same R8 as the notes app: the one bundled with AGP does not always produce the
         // same dex from identical inputs, which is what reproducibility checks compare.
