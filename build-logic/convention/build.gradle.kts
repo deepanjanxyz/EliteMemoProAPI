@@ -17,12 +17,11 @@ kotlin {
 }
 
 dependencies {
-    implementation(gradleKotlinDsl())
+    // compileOnly, not implementation: the Kotlin DSL distribution drags a Kotlin Gradle
+    // plugin of its own onto the plugin classpath, and that copy is what fails to build the
+    // Android target against AGP 9. The notes app builds the same way.
+    compileOnly(gradleKotlinDsl())
     implementation("com.android.tools.build:gradle:9.5.3")
-    // AGP pulls a Kotlin Gradle plugin of its own, and an older one cannot build the Android
-    // target against AGP 9 (it still asks for BaseVariant, which AGP 9 removed). Pin the
-    // version the rest of the build uses so the plugin classpath has only this one.
-    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
 }
 
 gradlePlugin {
