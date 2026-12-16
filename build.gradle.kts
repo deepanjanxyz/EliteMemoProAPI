@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 // AGP 9 carries its own Kotlin plugin, and the copy it bundles cannot build the Android
 // target against AGP 9 - it still asks for com.android.build.gradle.api.BaseVariant, which
 // AGP 9 removed. Putting a newer KGP on the buildscript classpath is how AGP's built-in
@@ -12,7 +14,6 @@ buildscript {
     }
 }
 
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.jvm") version "2.5.0" apply false
