@@ -1,16 +1,14 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// AGP 9 carries its own Kotlin plugin, and the copy it bundles cannot build the Android
-// target against AGP 9 - it still asks for com.android.build.gradle.api.BaseVariant, which
-// AGP 9 removed. Putting a newer KGP on the buildscript classpath is how AGP's built-in
-// Kotlin is moved forward; the same block exists in the notes app for the same reason.
+// AGP's built-in Kotlin support is written against the Kotlin plugin it ships with. Forcing a
+// newer one on the classpath made AGP's own Kotlin setup fail with BaseVariant, so the only
+// thing pinned here is R8.
 buildscript {
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         // Same R8 as the notes app: the one bundled with AGP does not always produce the
         // same dex from identical inputs, which is what reproducibility checks compare.
         classpath("com.android.tools:r8:9.6.1")
