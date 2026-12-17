@@ -163,7 +163,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Check out the notepad source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: deepanjanxyz/notepad
           ref: feature/elite-memo-api
@@ -234,7 +234,7 @@ jobs:
           path: reference
 
       - name: Check out the notepad source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: deepanjanxyz/notepad
           ref: feature/elite-memo-api
