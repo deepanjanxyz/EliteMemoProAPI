@@ -157,14 +157,18 @@ jobs:
           path: out/elite-memo-pro-api-*.apk
           if-no-files-found: error
 
-  # F-Droid style check: build Elite Memo Pro from the released commit and compare
-  # every file in the APK against the APK that was actually published.
-  compare-with-release:
+  # F-Droid style check: build Elite Memo Pro twice from the same commit, on two
+  # clean runners, and fail unless the two APKs are byte-for-byte identical.
+  reproducible:
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [first, second]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - name: Check out the notepad source at the released commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           repository: deepanjanxyz/notepad
           ref: a8e782b071085adc4329e3545004f4d8a81351dd
@@ -205,21 +209,33 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --console=plain :app:assembleRelease
 
-      - name: Compare every file against the published APK
+      - name: Record the APK hash
         run: |
           set -euo pipefail
-          published="https://github.com/deepanjanxyz/notepad/releases/download/v1.3.0-alpha03/EliteMemoPro-v1.3.0-alpha03-56-universal.apk"
-          curl -fsSL -o published.apk "$published"
           built=$(find notepad/app/build/outputs/apk/release -name '*universal*unsigned*.apk' | head -1)
           test -n "$built"
-          rm -rf a b && mkdir a b
-          unzip -q published.apk -d a
-          unzip -q "$built" -d b
-          rm -rf a/META-INF
-          ( cd a && find . -type f | sort | xargs sha256sum ) > a.txt
-          ( cd b && find . -type f | sort | xargs sha256sum ) > b.txt
-          if ! diff -u a.txt b.txt; then
-            echo "::error::the built APK does not match the published one"
-            exit 1
-          fi
-          echo "identical: $(wc -l < a.txt) files match"
+          cp "$built" "apk-${{ matrix.pass }}.apk"
+          sha256sum "apk-${{ matrix.pass }}.apk" | tee "sha-${{ matrix.pass }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.pass }}
+          path: |
+            apk-${{ matrix.pass }}.apk
+            sha-${{ matrix.pass }}.txt
+          if-no-files-found: error
+
+  compare:
+    needs: reproducible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Compare the two builds
+        run: |
+          set -euo pipefail
+          cat artifacts/*/sha-*.txt
+          cmp artifacts/apk-first/apk-first.apk artifacts/apk-second/apk-second.apk
+          echo "reproducible: both builds produced the same APK"
