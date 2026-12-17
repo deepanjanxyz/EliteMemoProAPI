@@ -10,6 +10,9 @@ on:
         description: Branch or commit of deepanjanxyz/notepad to build
         required: false
         default: main
+  push:
+    branches:
+      - ci/verify-notepad-build
 
 permissions:
   contents: read
@@ -32,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: deepanjanxyz/notepad
-          ref: ${{ inputs.notepad_ref }}
+          ref: ${{ inputs.notepad_ref || 'main' }}
           path: notepad
           fetch-depth: 0
 
