@@ -2,42 +2,45 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Elite Memo</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/components.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Elite Memo</div>
-  <div class="status" id="status" title="Connection">
-    <span class="dot" id="dot"></span><span id="statusText">Connecting</span>
-  </div>
+  <strong class="brand">Elite Memo</strong>
+  <span class="status"><i id="dot" class="dot"></i><span id="statusText">Connecting</span></span>
 </header>
 
-<main class="list" id="list"></main>
+<main id="list" class="list"></main>
 
-<button class="fab" id="newNote" aria-label="New note">+</button>
+<button id="newNote" class="fab" aria-label="New note">+</button>
 
-<div class="sheet" id="sheet" aria-hidden="true">
-  <div class="sheet-inner">
-    <button class="row" data-act="pin"><span class="ico">📌</span><span id="pinLabel">Pin</span></button>
-    <button class="row" data-act="archive"><span class="ico">🗄</span><span id="archiveLabel">Archive</span></button>
-    <button class="row" data-act="trash"><span class="ico">🗑</span><span>Move to trash</span></button>
-    <button class="row" data-act="draw"><span class="ico">✎</span><span>Draw on note</span></button>
-    <button class="row" data-act="voice"><span class="ico">🎙</span><span>Voice note</span></button>
-  </div>
-</div>
-<div class="scrim" id="scrim"></div>
+<div id="scrim" class="scrim"></div>
+<nav id="sheet" class="sheet">
+  <button class="row" data-act="pin">Pin</button>
+  <button class="row" data-act="archive">Archive</button>
+  <button class="row" data-act="trash">Move to trash</button>
+  <button class="row" data-act="draw">Draw</button>
+  <button class="row" data-act="voice">Voice note</button>
+  <button class="row" data-act="mic">Allow microphone</button>
+</nav>
 
-<section class="editor" id="editor" aria-hidden="true">
+<section id="editor" class="editor">
   <div class="editor-bar">
-    <button class="ghost" id="closeEditor">Close</button>
-    <span class="saved" id="saved">Saved</span>
+    <button id="closeEditor" class="ghost">Close</button>
+    <span id="saved" class="saved"></span>
   </div>
-  <input class="title" id="title" placeholder="Title" autocomplete="off">
-  <textarea class="body" id="body" placeholder="Start writing…"></textarea>
+  <input id="title" class="title" placeholder="Title">
+  <textarea id="body" class="body" placeholder="Start writing…"></textarea>
 </section>
 
-<script src="app.js"></script>
+<script src="js/theme.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/mic.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>

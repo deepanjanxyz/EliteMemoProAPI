@@ -1,0 +1,20 @@
+:root{
+  --bg:#f7f7f5; --card:#fff; --ink:#16181d; --muted:#6b7280;
+  --line:#e4e4e0; --accent:#3b6ef6; --ok:#22a06b; --bad:#d14343;
+  --pad:16px; --radius:16px;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#0f1115; --card:#171a20; --ink:#e8eaee; --muted:#9aa3af; --line:#262a32; --accent:#6b93ff}
+}
+html[data-theme="dark"]{--bg:#0f1115; --card:#171a20; --ink:#e8eaee; --muted:#9aa3af; --line:#262a32; --accent:#6b93ff}
+html[data-theme="black"]{--bg:#000; --card:#0b0b0d; --ink:#f2f3f5; --muted:#8b919b; --line:#1c1d21; --accent:#7aa2ff}
+
+*{box-sizing:border-box}
+body{
+  margin:0;background:var(--bg);color:var(--ink);padding-bottom:88px;
+  font:clamp(15px,.5vw + 13px,19px)/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:12px}
