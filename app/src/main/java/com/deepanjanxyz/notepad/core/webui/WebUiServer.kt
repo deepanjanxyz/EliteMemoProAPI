@@ -55,7 +55,7 @@ class WebUiServer(
     fun stop() {
         running = false
         sessions.clear()
-        runCatching { socket?.close() }
+        runCatching { socket?.close() }.onFailure { /* the socket may already be closed */ }
         socket = null
     }
 
