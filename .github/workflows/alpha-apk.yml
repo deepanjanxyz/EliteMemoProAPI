@@ -3,6 +3,9 @@ name: Alpha APK
 # Manual only: nothing is published until the workflow is dispatched on purpose.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ci/release-alpha02
 
 permissions:
   contents: read
