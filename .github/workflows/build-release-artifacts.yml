@@ -61,17 +61,14 @@ jobs:
       - name: Install Rust and wasm-pack
         run: |
           set -euo pipefail
-          rustup target add wasm32-unknown-unknown
-          cargo install wasm-pack --version 0.15.2 --locked
-          wasm-pack --version
+          bash scripts/wasm-toolchain.sh
 
       # The browser workspace imports a WebAssembly package that is not in the repository, so
       # it is built here rather than left to the Gradle task, which would need the same tools.
       - name: Build the WebAssembly workspace
         run: |
           set -euo pipefail
-          cd notepad-src/webui/rust
-          wasm-pack build --release --target web --out-dir ../src/main/assets/webui/pkg
+          bash scripts/wasm-toolchain.sh build notepad-src/webui/rust ../src/main/assets/webui/pkg
           ls -la ../src/main/assets/webui/pkg
 
       - name: Build both release APKs
