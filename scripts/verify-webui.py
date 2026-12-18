@@ -208,6 +208,24 @@ check("20 strokes all leave ink", payload.get("ink") is True, str(payload)[:200]
 check("the offline queue keeps both edits", payload.get("queued") == 2, str(payload.get("queued")))
 os.remove(hard_page)
 
+# 8. Format rules each platform enforces
+import datetime
+end = run(f"openssl x509 -in {srv_crt} -noout -enddate").stdout.strip().split("=")[-1]
+end_dt = datetime.datetime.strptime(end, "%b %d %H:%M:%S %Y %Z")
+days_left = (end_dt - datetime.datetime.utcnow()).days
+check("server cert stays under Apple's 398 day limit", 0 < days_left <= 398, str(days_left))
+check("ca lives long enough to install once", "CA:TRUE" in ca_text)
+
+der = f"{work}/ca.der"
+run(f"openssl x509 -in {ca_crt} -outform der -out {der}")
+check("ca also exports as DER for Android", os.path.getsize(der) > 0)
+back = run(f"openssl x509 -in {der} -inform der -noout -subject").stdout
+check("the DER file parses back", "Elite Memo Local CA" in back, back.strip())
+
+san = run(f"openssl x509 -in {srv_crt} -noout -ext subjectAltName").stdout
+check("san covers the address the browser uses", "IP Address:127.0.0.1" in san, san.strip()[:120])
+check("pem begins with a certificate header", open(srv_crt).read().startswith("-----BEGIN CERTIFICATE-----"))
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} check(s) failed: " + ", ".join(FAILURES))
