@@ -7,7 +7,7 @@ trust store, serves the workspace over HTTPS and loads it headless.
 """
 import http.server, ssl, socketserver, subprocess, tempfile, threading, os, sys, json, glob, shutil, re
 
-ASSETS = sys.argv[1] if len(sys.argv) > 1 else "."
+ASSETS = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
 FAILURES = []
 
 def check(name, ok, detail=""):
@@ -99,7 +99,7 @@ guide = subprocess.run(base + [f"https://127.0.0.1:{port}/cert.html"],
 check("certificate guide loads", "Trust the local certificate" in guide, guide[:160].replace("\n", " "))
 
 # 6. Drawing, simulated with pointer events
-harness = os.path.join(ASSETS, "_draw_probe.html")
+harness = os.path.join(os.getcwd(), "_draw_probe.html")  # cwd is ASSETS here
 open(harness, "w").write("""<!DOCTYPE html><html><head><meta charset="utf-8"><title>p</title>
 <link rel="stylesheet" href="css/enhance.css"></head><body><div id="noteList"></div>
 <script src="js/enhance.js"></script><script>
