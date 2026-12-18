@@ -1,0 +1,32 @@
+name: Verify the browser workspace
+
+# Simulates what a phone would serve: generates the local CA and server certificate,
+# checks the fields Android, Windows and macOS look at, installs the CA into a browser
+# trust store, then loads the workspace over HTTPS and draws a stroke.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ ci/verify-webui ]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the workspace
+        uses: actions/checkout@v4
+        with:
+          repository: deepanjanxyz/notepad
+          ref: webui/microphone
+          path: notepad
+
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3-tools nodejs chromium-browser || sudo apt-get install -y libnss3-tools nodejs chromium
+
+      - name: Run the simulation
+        run: python3 scripts/verify-webui.py notepad/webui/src/main/assets/webui
