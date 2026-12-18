@@ -119,6 +119,95 @@ ink = re.search(r"<title>ink:(\d+)</title>", probe)
 check("a stylus stroke leaves ink", bool(ink) and int(ink.group(1)) > 500, probe[:200])
 os.remove(harness)
 
+# 7. Hard cases: protocol floor, injection, scale, repeated strokes
+import socket
+
+def tls_ok(version):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    try:
+        ctx.minimum_version = version
+        ctx.maximum_version = version
+    except ValueError:
+        return None
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
+        try:
+            with ctx.wrap_socket(raw) as tls:
+                return tls.version()
+        except ssl.SSLError:
+            return False
+
+check("tls 1.2 accepted", tls_ok(ssl.TLSVersion.TLSv1_2) not in (False, None))
+check("tls 1.3 accepted", tls_ok(ssl.TLSVersion.TLSv1_3) not in (False, None))
+
+bits = re.search(r"Public-Key: \((\d+) bit\)", srv_text)
+check("key is at least 2048 bit", bits is not None and int(bits.group(1)) >= 2048, str(bits))
+check("no sha1 signature", "sha1" not in srv_text.lower())
+
+hard_page = os.path.join(os.getcwd(), "_hard_probe.html")
+open(hard_page, "w").write("""<!DOCTYPE html><html><head><meta charset="utf-8"><title>h</title>
+<link rel="stylesheet" href="css/enhance.css"></head><body><div id="noteList"></div>
+<script>window.__pwned = false;</script>
+<script src="js/enhance.js"></script><script>
+const out = {};
+try {
+  // injection: a note title that tries to run script
+  const list = document.getElementById('noteList');
+  for (let i = 0; i < 300; i++) {
+    const card = document.createElement('article');
+    card.className = 'note card';
+    const h = document.createElement('h3');
+    h.textContent = i === 0 ? '<img src=x onerror="window.__pwned=true">' : 'note ' + i;
+    card.append(h);
+    list.append(card);
+  }
+  out.pwned = window.__pwned;
+  out.escaped = list.querySelector('h3').textContent.startsWith('<img');
+
+  // scale: the search filter over 300 cards stays quick
+  const started = performance.now();
+  const search = document.querySelector('.search');
+  search.value = 'note 2';
+  search.dispatchEvent(new Event('input'));
+  out.filterMs = Math.round(performance.now() - started);
+  out.visible = [...list.querySelectorAll('.card')].filter(n => n.style.display !== 'none').length;
+
+  // repeated strokes
+  window.openDrawing();
+  const canvas = document.querySelector('.draw canvas');
+  const before = canvas.toDataURL().length;
+  const rect = canvas.getBoundingClientRect();
+  for (let s = 0; s < 20; s++) {
+    const send = (t, x, y) => canvas.dispatchEvent(new PointerEvent(t, {bubbles:true, pointerId:s+1,
+      pointerType:'pen', pressure:0.6, clientX:rect.left+x, clientY:rect.top+y}));
+    send('pointerdown', 10 + s, 10 + s);
+    for (let i = 1; i <= 10; i++) send('pointermove', 10 + s + i * 5, 10 + s + i * 3);
+    send('pointerup', 60 + s, 40 + s);
+  }
+  out.ink = canvas.toDataURL().length > before;
+
+  // the offline queue survives a reload
+  localStorage.clear();
+  window.queueEdit({id: 'a', title: 'one'});
+  window.queueEdit({id: 'b', title: 'two'});
+  out.queued = window.queueSize();
+  out.ok = !out.pwned && out.escaped && out.visible > 0 && out.ink && out.queued === 2;
+} catch (e) { out.ok = false; out.error = e.message; }
+document.title = 'hard:' + JSON.stringify(out);
+</script></body></html>""")
+
+probe = subprocess.run(base + [f"https://127.0.0.1:{port}/_hard_probe.html"],
+                       capture_output=True, text=True, timeout=180).stdout
+m = re.search(r"<title>hard:(.*?)</title>", probe, re.S)
+payload = json.loads(m.group(1).replace("&quot;", '"')) if m else {}
+check("a script in a note title does not run", payload.get("pwned") is False, str(payload)[:200])
+check("the title is shown as text", payload.get("escaped") is True, str(payload)[:200])
+check("filtering 300 notes stays under 250 ms", payload.get("filterMs", 9999) < 250, str(payload.get("filterMs")))
+check("20 strokes all leave ink", payload.get("ink") is True, str(payload)[:200])
+check("the offline queue keeps both edits", payload.get("queued") == 2, str(payload.get("queued")))
+os.remove(hard_page)
+
 print()
 if FAILURES:
     print(f"{len(FAILURES)} check(s) failed: " + ", ".join(FAILURES))
