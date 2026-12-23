@@ -108,10 +108,8 @@ class CoreBridgeService : Service() {
                                 android.content.pm.PackageManager.PERMISSION_GRANTED
                             if (!granted) {
                                 JSONObject().put("error", "permission").toString()
-                            } else if (run {
-                                    AudioRecordingService.start(this@CoreBridgeService)
-                                    true
-                                }) {
+                            } else if (AudioRecorder.start(this@CoreBridgeService)) {
+                                AudioRecordingService.start(this@CoreBridgeService)
                                 JSONObject().put("recording", true).toString()
                             } else {
                                 JSONObject().put("error", "The microphone could not start.").toString()
@@ -119,25 +117,29 @@ class CoreBridgeService : Service() {
                         }
 
                         "audio.stop" -> {
+                            val completed = AudioRecorder.stopWithDetails()
                             AudioRecordingService.stop(this@CoreBridgeService)
-                            val file = AudioRecorder.stop()
-                            if (file == null) {
+                            if (completed == null) {
                                 JSONObject().put("error", "Nothing was recorded.").toString()
                             } else {
                                 val uri = androidx.core.content.FileProvider.getUriForFile(
                                     this@CoreBridgeService,
                                     "${packageName}.captures",
-                                    file
+                                    completed.file
                                 )
                                 grantUriPermission(
                                     "com.deepanjanxyz.notepad",
                                     uri,
                                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                                 )
+                                val peaksArray = org.json.JSONArray()
+                                completed.peaks.forEach { peaksArray.put(it) }
                                 JSONObject()
                                     .put("uri", uri.toString())
                                     .put("mime", "audio/mp4")
-                                    .put("bytes", file.length())
+                                    .put("bytes", completed.file.length())
+                                    .put("durationMs", completed.durationMs)
+                                    .put("peaks", peaksArray)
                                     .toString()
                             }
                         }
@@ -150,9 +152,15 @@ class CoreBridgeService : Service() {
                             .put("resumed", AudioRecorder.resume())
                             .toString()
 
-                        "audio.level" -> JSONObject()
-                            .put("level", AudioRecorder.level())
-                            .toString()
+                        "audio.level" -> {
+                            val amp = AudioRecorder.level()
+                            JSONObject()
+                                .put("level", amp)
+                                .put("normalized", (amp / 32_767f).coerceIn(0f, 1f).toDouble())
+                                .put("recording", AudioRecorder.isRecording)
+                                .put("paused", AudioRecorder.isPaused)
+                                .toString()
+                        }
 
                         else -> {
                             AudioRecorder.cancel()
