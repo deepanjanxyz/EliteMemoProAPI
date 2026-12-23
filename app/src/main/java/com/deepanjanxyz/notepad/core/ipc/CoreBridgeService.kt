@@ -537,12 +537,17 @@ class CoreBridgeService : Service() {
     private fun errorPayload(message: String): String =
         JSONObject().put("error", message).toString()
 
-    private fun statusPayload(url: String): String =
-        JSONObject()
+    private fun statusPayload(url: String): String {
+        val certStatus = webServer.certificateStatus()
+        return JSONObject()
             .put("url", url)
             .put("notes", webNotes.size)
-            .put("fingerprint", webServer.fingerprint())
+            .put("fingerprint", certStatus.fingerprint)
+            .put("httpsActive", certStatus.httpsActive)
+            .put("certValid", certStatus.isCaValid)
+            .put("certExpiresAt", certStatus.notAfter)
             .toString()
+    }
 
     private fun installProgressPayload(progress: InstallProgress): String =
         JSONObject()
