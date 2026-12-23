@@ -143,14 +143,14 @@ jobs:
           ls -l out
 
       - name: Upload the Elite Memo Pro APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: elite-memo-pro-${{ env.APP_VERSION }}-${{ env.APP_VERSION_CODE }}
           path: out/EliteMemoPro-*.apk
           if-no-files-found: error
 
       - name: Upload the companion APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: elite-memo-pro-api-${{ env.API_VERSION }}-${{ env.API_VERSION_CODE }}
           path: out/elite-memo-pro-api-*.apk
@@ -201,7 +201,7 @@ jobs:
           cp "$built" reference.apk
           sha256sum reference.apk | tee reference.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: reference-apk
           path: |
@@ -218,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: reference-apk
           path: reference
