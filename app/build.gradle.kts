@@ -19,6 +19,11 @@ android {
         versionName = "1.3.0-alpha01"
     }
 
+    compileOptions {
+        // HttpCore uses java.time for HTTP dates on every response.
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     buildFeatures {
         compose = true
     }
@@ -61,14 +66,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
 
-    // Embedded Ktor CIO server + Coroutines + Serialization + HTML DSL
-    implementation("io.ktor:ktor-server-core:$ktorVersion")
-    implementation("io.ktor:ktor-server-cio:$ktorVersion")
-    implementation("io.ktor:ktor-server-content-negotiation:$ktorVersion")
-    implementation("io.ktor:ktor-serialization-kotlinx-json:$ktorVersion")
-    implementation("io.ktor:ktor-server-html-builder:$ktorVersion")
-    implementation("io.ktor:ktor-server-default-headers:$ktorVersion")
-    implementation("io.ktor:ktor-server-status-pages:$ktorVersion")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // HttpCore 5.4+ uses jdk.net socket options that are unavailable on Android.
+    implementation("org.apache.httpcomponents.core5:httpcore5:5.3.6")
+    implementation("io.ktor:ktor-http:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:$kotlinxHtmlVersion")

@@ -3,6 +3,7 @@ package com.deepanjanxyz.notepad.core.webui
 import kotlinx.html.ButtonType
 import kotlinx.html.FormMethod
 import kotlinx.html.InputType
+import kotlinx.html.MAIN
 import kotlinx.html.a
 import kotlinx.html.body
 import kotlinx.html.button
@@ -11,6 +12,7 @@ import kotlinx.html.form
 import kotlinx.html.h1
 import kotlinx.html.head
 import kotlinx.html.html
+import kotlinx.html.id
 import kotlinx.html.input
 import kotlinx.html.label
 import kotlinx.html.lang
@@ -26,48 +28,61 @@ import kotlinx.html.unsafe
  * Server-rendered HTML pages built with kotlinx.html in a restrained VS Code-inspired palette.
  */
 object WebUiHtml {
-    fun loginPage(failed: Boolean = false): String = "<!DOCTYPE html>" + createHTML().html {
+    fun loginPage(failed: Boolean = false): String = page("Sign in — Elite Memo Pro") {
+        h1 { +"Elite Memo Pro" }
+        p(classes = "sub") { +"Enter the session password configured on your phone." }
+        if (failed) {
+            p(classes = "error") { +"That password is not correct." }
+        }
+        form(action = "/login", method = FormMethod.post) {
+            label {
+                htmlFor = "password"
+                +"Password"
+            }
+            input(type = InputType.password, name = "password") {
+                id = "password"
+                autoFocus = true
+                required = true
+                placeholder = "Session password"
+                attributes["autocomplete"] = "current-password"
+            }
+            button(type = ButtonType.submit, classes = "primary") { +"Sign in" }
+        }
+        div(classes = "footer-links") {
+            a(href = "/cert.html") { +"Certificate & HTTPS setup" }
+            a(href = "/cert") { +"Download CA (.crt)" }
+        }
+    }
+
+    fun certificateSetupPage(): String = page("Certificate setup — Elite Memo Pro") {
+        h1 { +"Certificate & HTTPS setup" }
+        p(classes = "sub") {
+            +"Verify that the certificate fingerprint matches the one shown on your phone before trusting it."
+        }
+        p {
+            +"Download the local CA, import it into your device or browser as a trusted root certificate, then reopen the browser workspace."
+        }
+        div(classes = "footer-links") {
+            a(href = "/cert") { +"Download CA (.crt)" }
+            a(href = "/cert.pem") { +"Download CA (.pem)" }
+        }
+        div(classes = "footer-links") {
+            a(href = "/api/cert/status") { +"View fingerprint" }
+            a(href = "/login") { +"Back to sign in" }
+        }
+    }
+
+    private fun page(pageTitle: String, content: MAIN.() -> Unit): String = "<!DOCTYPE html>" + createHTML().html {
         lang = "en"
         head {
             meta(charset = "utf-8")
-            meta(
-                name = "viewport",
-                content = "width=device-width, initial-scale=1, viewport-fit=cover"
-            )
+            meta(name = "viewport", content = "width=device-width, initial-scale=1, viewport-fit=cover")
             meta(name = "color-scheme", content = "light dark")
-            title("Sign in — Elite Memo Pro")
-            style {
-                unsafe {
-                    raw(LOGIN_CSS)
-                }
-            }
+            title(pageTitle)
+            style { unsafe { raw(LOGIN_CSS) } }
         }
         body {
-            main(classes = "card") {
-                h1 { +"Elite Memo Pro" }
-                p(classes = "sub") { +"Enter the session password configured on your phone." }
-                if (failed) {
-                    p(classes = "error") { +"That password is not correct." }
-                }
-                form(action = "/login", method = FormMethod.post) {
-                    label {
-                        htmlFor = "password"
-                        +"Password"
-                    }
-                    input(type = InputType.password, name = "password") {
-                        id = "password"
-                        autoFocus = true
-                        required = true
-                        placeholder = "Session password"
-                        attributes["autocomplete"] = "current-password"
-                    }
-                    button(type = ButtonType.submit, classes = "primary") { +"Sign in" }
-                }
-                div(classes = "footer-links") {
-                    a(href = "/cert.html") { +"Certificate & HTTPS setup" }
-                    a(href = "/cert") { +"Download CA (.crt)" }
-                }
-            }
+            main(classes = "card", block = content)
         }
     }
 

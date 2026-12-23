@@ -3,8 +3,8 @@ package com.deepanjanxyz.notepad.core.media
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.SystemClock
 import java.io.File
-import java.util.Collections
 
 /**
  * Records a voice note reliably into persistent app storage without blocking UI.
@@ -21,15 +21,15 @@ object AudioRecorder {
 
     @Volatile
     private var recorder: MediaRecorder? = null
-    @Volatile
     private var target: File? = null
     @Volatile
     private var paused: Boolean = false
-    @Volatile
-    private var startedAtMs: Long = 0L
-    @Volatile
-    private var lastSavedFile: File? = null
-    private val peaks: MutableList<Int> = Collections.synchronizedList(mutableListOf())
+    private var activeSinceMs: Long = 0L
+    private var activeDurationMs: Long = 0L
+    private var lastCompleted: CompletedRecording? = null
+    private val peaks = mutableListOf<Int>()
+    private var samplesPerPeak = 1L
+    private var samplesInLastPeak = 0L
 
     data class CompletedRecording(
         val file: File,
@@ -47,6 +47,7 @@ object AudioRecorder {
     @Suppress("DEPRECATION")
     fun start(context: Context): Boolean {
         if (recorder != null) return true
+        lastCompleted = null
         val dir = File(context.filesDir, VOICE_DIR).apply { mkdirs() }
         val file = File(dir, "voice-${System.currentTimeMillis()}.m4a")
         val media = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -64,8 +65,11 @@ object AudioRecorder {
             media.prepare()
             media.start()
             peaks.clear()
+            samplesPerPeak = 1L
+            samplesInLastPeak = 0L
             paused = false
-            startedAtMs = System.currentTimeMillis()
+            activeDurationMs = 0L
+            activeSinceMs = SystemClock.elapsedRealtime()
             recorder = media
             target = file
             true
@@ -75,7 +79,6 @@ object AudioRecorder {
             recorder = null
             target = null
             paused = false
-            startedAtMs = 0L
             false
         }
     }
@@ -83,13 +86,10 @@ object AudioRecorder {
     /** Finalizes and retains the recording even if invoked from service teardown. */
     @Synchronized
     fun stopWithDetails(): CompletedRecording? {
-        val media = recorder ?: return lastSavedFile?.takeIf { it.isFile && it.length() > 0L }?.let {
-            CompletedRecording(it, 0L, peaks.toList())
-        }
-        val durationMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L)
+        val media = recorder ?: return lastCompleted?.takeIf { it.file.isFile && it.file.length() > 0L }
+        val durationMs = activeDurationMs + if (paused) 0L else SystemClock.elapsedRealtime() - activeSinceMs
         recorder = null
         paused = false
-        startedAtMs = 0L
         val file = target
         target = null
         val stoppedOk = try {
@@ -100,13 +100,8 @@ object AudioRecorder {
         } finally {
             media.release()
         }
-        return if (file != null && file.exists() && file.length() > 0L && stoppedOk) {
-            lastSavedFile = file
-            CompletedRecording(file, durationMs, peaks.toList())
-        } else if (file != null && file.exists() && file.length() > 0L) {
-            // Preserve partial file if it contains captured audio bytes rather than dropping it.
-            lastSavedFile = file
-            CompletedRecording(file, durationMs, peaks.toList())
+        return if (stoppedOk && file != null && file.isFile && file.length() > 0L) {
+            CompletedRecording(file, durationMs, peaks.toList()).also { lastCompleted = it }
         } else {
             file?.delete()
             null
@@ -123,6 +118,7 @@ object AudioRecorder {
         if (paused) return true
         return try {
             media.pause()
+            activeDurationMs += SystemClock.elapsedRealtime() - activeSinceMs
             paused = true
             true
         } catch (_: RuntimeException) {
@@ -136,6 +132,7 @@ object AudioRecorder {
         if (!paused) return true
         return try {
             media.resume()
+            activeSinceMs = SystemClock.elapsedRealtime()
             paused = false
             true
         } catch (_: RuntimeException) {
@@ -147,6 +144,7 @@ object AudioRecorder {
      * Peak amplitude of the last microphone buffer (0..32767).
      * Also records a bounded sample stream (0..100) for real waveform playback rendering.
      */
+    @Synchronized
     fun level(): Int {
         val current = recorder ?: return 0
         if (paused) return 0
@@ -156,13 +154,24 @@ object AudioRecorder {
             0
         }
         val normalized = ((amp / MAX_AMPLITUDE) * 100f).toInt().coerceIn(0, 100)
-        synchronized(peaks) {
-            if (peaks.size < MAX_PEAK_SAMPLES) {
-                peaks.add(normalized)
-            } else {
-                peaks[peaks.lastIndex] = maxOf(peaks.last(), normalized)
+        if (samplesInLastPeak == samplesPerPeak) {
+            if (peaks.size == MAX_PEAK_SAMPLES) {
+                // Merge adjacent buckets and use the same sample width for new buckets.
+                val half = peaks.size / 2
+                for (index in 0 until half) {
+                    peaks[index] = maxOf(peaks[2 * index], peaks[2 * index + 1])
+                }
+                peaks.subList(half, peaks.size).clear()
+                samplesPerPeak *= 2
             }
+            samplesInLastPeak = 0L
         }
+        if (samplesInLastPeak == 0L) {
+            peaks.add(normalized)
+        } else {
+            peaks[peaks.lastIndex] = maxOf(peaks.last(), normalized)
+        }
+        samplesInLastPeak++
         return amp
     }
 
@@ -178,7 +187,7 @@ object AudioRecorder {
         }
         recorder = null
         paused = false
-        startedAtMs = 0L
+        lastCompleted = null
         peaks.clear()
         target?.delete()
         target = null

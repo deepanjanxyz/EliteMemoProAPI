@@ -61,24 +61,29 @@ class WebUiTls(context: Context) {
         }
     }
 
-    /** Keystore configuration consumed by Ktor CIO `sslConnector`. */
+    /** Loads or reissues the leaf certificate for the current address. */
     @Synchronized
     fun serverKeyStore(): KeyStore {
         val storePassword = password().toCharArray()
         val currentIp = localAddress()
         val now = System.currentTimeMillis()
+        val (caKeyPair, caCert) = loadOrCreateCa(storePassword, now)
         if (serverStoreFile.exists()) {
             val existing = KeyStore.getInstance(KEYSTORE_TYPE)
             serverStoreFile.inputStream().use { existing.load(it, storePassword) }
             val issuedFor = prefs.getString(KEY_ADDRESS, null)
             val leaf = existing.getCertificate(SERVER_ALIAS) as? X509Certificate
-            if (leaf != null && issuedFor == currentIp && isCertValid(leaf, now)) {
+            val chain = existing.getCertificateChain(SERVER_ALIAS)
+            if (leaf != null && issuedFor == currentIp && isCertValid(leaf, now) &&
+                leaf.basicConstraints == -1 && chain?.size == 2 && chain[1] == caCert &&
+                leaf.issuerX500Principal == caCert.subjectX500Principal &&
+                runCatching { leaf.verify(caCert.publicKey) }.isSuccess
+            ) {
                 return existing
             }
             serverStoreFile.delete()
         }
 
-        val (caKeyPair, caCert) = loadOrCreateCa(storePassword, now)
         val leafKeyPair = generateKeyPair()
         val extUtils = JcaX509ExtensionUtils()
         val leafSubject = X500Name("CN=Elite Memo Pro API")
@@ -138,12 +143,6 @@ class WebUiTls(context: Context) {
         prefs.edit().putString(KEY_ADDRESS, currentIp).apply()
         return store
     }
-
-    /** Alias used in [serverKeyStore]. */
-    fun keyAlias(): String = SERVER_ALIAS
-
-    /** Password protecting both the keystore and the server private key. */
-    fun keyPassword(): CharArray = password().toCharArray()
 
     /** The Root CA certificate in DER format for Android/Windows/macOS trust installation. */
     @Synchronized

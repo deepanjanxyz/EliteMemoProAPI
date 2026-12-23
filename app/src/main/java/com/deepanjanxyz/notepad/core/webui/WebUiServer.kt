@@ -6,42 +6,29 @@ import io.ktor.http.ContentType
 import io.ktor.http.Cookie
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.serialization.kotlinx.json.json
-import io.ktor.server.application.Application
-import io.ktor.server.application.ApplicationCall
-import io.ktor.server.application.install
-import io.ktor.server.cio.CIO
-import io.ktor.server.cio.CIOApplicationEngine
-import io.ktor.server.engine.EmbeddedServer
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.engine.sslConnector
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.defaultheaders.DefaultHeaders
-import io.ktor.server.plugins.statuspages.StatusPages
-import io.ktor.server.request.receiveParameters
-import io.ktor.server.request.receiveText
-import io.ktor.server.response.header
-import io.ktor.server.response.respond
-import io.ktor.server.response.respondBytes
-import io.ktor.server.response.respondRedirect
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
-import io.ktor.server.routing.post
-import io.ktor.server.routing.routing
+import io.ktor.http.parseClientCookiesHeader
+import io.ktor.http.parseQueryString
+import io.ktor.http.renderSetCookieHeader
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.InetAddress
+import java.net.URISyntaxException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import org.apache.hc.core5.http.ClassicHttpRequest
+import org.apache.hc.core5.http.ClassicHttpResponse
+import org.apache.hc.core5.http.ContentType as EntityContentType
+import org.apache.hc.core5.http.config.Http1Config
+import org.apache.hc.core5.http.impl.bootstrap.HttpServer
+import org.apache.hc.core5.http.impl.bootstrap.ServerBootstrap
+import org.apache.hc.core5.http.io.HttpRequestHandler
+import org.apache.hc.core5.http.io.SocketConfig
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity
+import org.apache.hc.core5.io.CloseMode
+import org.apache.hc.core5.util.Timeout
 
-/**
- * Embedded Kotlin + Ktor (CIO) HTTPS server for the Elite Memo Pro browser workspace.
- *
- * Uses Kotlin Coroutines for non-blocking I/O, kotlinx.serialization for JSON DTOs,
- * and kotlinx.html for server-rendered sign-in pages. Preserves all existing endpoints
- * and forwards note writes back to the main app over the AIDL bridge.
- */
+/** Serves the browser workspace over Android's TLS sockets and forwards note writes to the app. */
 class WebUiServer(
     private val context: Context,
     private val store: WebNoteStore,
@@ -54,7 +41,7 @@ class WebUiServer(
     @Volatile
     var writeHandler: ((String) -> String?)? = null
 
-    private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
+    private var server: HttpServer? = null
     private var activePort: Int = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private val sessions = ConcurrentHashMap<String, Long>()
@@ -69,7 +56,7 @@ class WebUiServer(
     val isRunning: Boolean
         get() = running
 
-    /** Starts the Ktor CIO HTTPS server and returns the URL to open in a browser. */
+    /** Starts the HTTPS server and returns the URL to open in a browser. */
     @Synchronized
     fun start(): String {
         if (!credentials.hasPassword()) {
@@ -77,41 +64,31 @@ class WebUiServer(
         }
         if (running) return address()
 
-        val keyStore = tls.serverKeyStore()
-        val keyAlias = tls.keyAlias()
-        val keyPassword = tls.keyPassword()
+        val sslContext = tls.sslContext()
         val preferred = credentials.port()
-        var lastError: Throwable? = null
+        var lastError: IOException? = null
 
         for (port in preferred until (preferred + PORT_ATTEMPTS).coerceAtMost(MAX_PORT + 1)) {
+            val engine = ServerBootstrap.bootstrap()
+                .setLocalAddress(InetAddress.getByName(BIND_HOST))
+                .setListenerPort(port)
+                .setSslContext(sslContext)
+                .setSocketConfig(SocketConfig.custom().setSoTimeout(Timeout.ofSeconds(45)).build())
+                .setHttp1Config(Http1Config.custom().setMaxHeaderCount(64).setMaxLineLength(8192).build())
+                .setRequestRouter { _, _ -> HttpRequestHandler { request, response, _ -> handle(request, response) } }
+                .create()
             try {
-                val engine = embeddedServer(
-                    factory = CIO,
-                    configure = {
-                        connectionIdleTimeoutSeconds = CONNECTION_IDLE_SECONDS
-                        sslConnector(
-                            keyStore = keyStore,
-                            keyAlias = keyAlias,
-                            keyStorePassword = { keyPassword },
-                            privateKeyPassword = { keyPassword }
-                        ) {
-                            host = BIND_HOST
-                            this.port = port
-                        }
-                    },
-                    module = { configureModule() }
-                )
-                engine.start(wait = false)
-                server = engine
-                activePort = port
-                running = true
-                holdWakeLock()
-                return address()
+                engine.start()
             } catch (error: IOException) {
+                engine.close(CloseMode.IMMEDIATE)
                 lastError = error
-            } catch (error: Exception) {
-                lastError = error
+                continue
             }
+            server = engine
+            activePort = engine.localPort
+            running = true
+            holdWakeLock()
+            return address()
         }
         throw lastError ?: IOException("The web UI port is unavailable.")
     }
@@ -125,7 +102,7 @@ class WebUiServer(
         server = null
         activePort = 0
         if (current != null) {
-            runCatching { current.stop(GRACE_PERIOD_MS, STOP_TIMEOUT_MS) }
+            current.close(CloseMode.IMMEDIATE)
         }
     }
 
@@ -141,31 +118,41 @@ class WebUiServer(
     /** Accurate live status of the HTTPS server and certificate chain. */
     fun certificateStatus(): CertificateStatusDto = tls.status(httpsActive = running)
 
-    private fun Application.configureModule() {
-        install(DefaultHeaders) {
-            header(HttpHeaders.CacheControl, "no-store")
-            header("X-Content-Type-Options", "nosniff")
-            header("X-Frame-Options", "DENY")
-            header("Referrer-Policy", "no-referrer")
-        }
-        install(ContentNegotiation) {
-            json(jsonCodec)
-        }
-        install(StatusPages) {
-            exception<Throwable> { call, cause ->
-                call.respond(
-                    HttpStatusCode.InternalServerError,
-                    ErrorResponse(cause.message ?: "Internal server error")
-                )
+    private fun handle(request: ClassicHttpRequest, response: ClassicHttpResponse) {
+        val call = Exchange(request, response)
+        call.header(HttpHeaders.CacheControl, "no-store")
+        call.header("X-Content-Type-Options", "nosniff")
+        call.header("X-Frame-Options", "DENY")
+        call.header("Referrer-Policy", "no-referrer")
+        try {
+            route(call)
+        } catch (_: BodyTooLarge) {
+            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large."))
+        } catch (_: IOException) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Could not read request body."))
+        } catch (_: URISyntaxException) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid request URI."))
+        } catch (cause: Exception) {
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse(cause.message ?: "Internal server error"))
+        } finally {
+            // HttpCore drains any unread entity before reusing a connection. Close instead
+            // when we rejected or did not read a body, so the response does not depend on EOF.
+            if (request.entity != null && !call.bodyRead) {
+                request.entity = null
+                call.header(HttpHeaders.Connection, "close")
             }
         }
+    }
 
-        routing {
-            get("/login") {
+    private fun route(call: Exchange) {
+        val uri = call.request.uri
+        val path = uri.path.orEmpty().ifEmpty { "/" }
+        when (call.request.method to path) {
+            "GET" to "/login" -> {
                 call.respondText(WebUiHtml.loginPage(failed = false), ContentType.Text.Html)
             }
 
-            post("/login") {
+            "POST" to "/login" -> {
                 val params = call.receiveParameters()
                 val password = params["password"].orEmpty()
                 if (password.isEmpty() || !credentials.verify(password)) {
@@ -174,27 +161,27 @@ class WebUiServer(
                         ContentType.Text.Html,
                         HttpStatusCode.Unauthorized
                     )
-                    return@post
+                    return
                 }
                 val token = UUID.randomUUID().toString()
                 sessions[token] = System.currentTimeMillis() + SESSION_LIFETIME_MS
-                call.response.cookies.append(sessionCookie(token, maxAgeSeconds = SESSION_MAX_AGE_SECONDS))
+                call.setCookie(sessionCookie(token, maxAgeSeconds = SESSION_MAX_AGE_SECONDS))
                 call.respondRedirect("/", permanent = false)
             }
 
-            post("/logout") {
-                call.request.cookies[COOKIE_NAME]?.let(sessions::remove)
-                call.response.cookies.append(sessionCookie("", maxAgeSeconds = 0))
+            "POST" to "/logout" -> {
+                call.cookies[COOKIE_NAME]?.let(sessions::remove)
+                call.setCookie(sessionCookie("", maxAgeSeconds = 0))
                 call.respondRedirect("/login", permanent = false)
             }
 
             // Certificate download & status endpoints remain accessible for setup before sign-in.
-            get("/cert") {
+            "GET" to "/cert" -> {
                 val der = tls.certificateDer()
                 if (der.isEmpty()) {
                     call.respondText("Not found", status = HttpStatusCode.NotFound)
                 } else {
-                    call.response.header(
+                    call.header(
                         HttpHeaders.ContentDisposition,
                         "attachment; filename=\"elite-memo-ca.crt\""
                     )
@@ -202,12 +189,12 @@ class WebUiServer(
                 }
             }
 
-            get("/cert.pem") {
+            "GET" to "/cert.pem" -> {
                 val pem = tls.certificatePem()
                 if (pem.isBlank()) {
                     call.respondText("Not found", status = HttpStatusCode.NotFound)
                 } else {
-                    call.response.header(
+                    call.header(
                         HttpHeaders.ContentDisposition,
                         "attachment; filename=\"elite-memo-ca.pem\""
                     )
@@ -215,23 +202,23 @@ class WebUiServer(
                 }
             }
 
-            get("/api/cert/status") {
+            "GET" to "/api/cert/status" -> {
                 call.respond(certificateStatus())
             }
 
-            get("/api/health") {
+            "GET" to "/api/health" -> {
                 call.respond(
                     HealthResponse(
                         status = "ok",
-                        engine = "ktor-cio",
+                        engine = "httpcore",
                         httpsActive = running,
                         notes = store.size
                     )
                 )
             }
 
-            get("/api/notes") {
-                if (!requireAuth(call)) return@get
+            "GET" to "/api/notes" -> {
+                if (!requireAuth(call)) return
                 val list = store.snapshot().map { note ->
                     WebNoteSummaryDto(
                         id = note.id,
@@ -248,13 +235,13 @@ class WebUiServer(
                 call.respond(WebNoteListResponse(notes = list, editable = store.editEnabled))
             }
 
-            get("/api/note") {
-                if (!requireAuth(call)) return@get
-                val id = call.request.queryParameters["id"].orEmpty()
+            "GET" to "/api/note" -> {
+                if (!requireAuth(call)) return
+                val id = parseQueryString(uri.rawQuery.orEmpty())["id"].orEmpty()
                 val note = store.get(id)
                 if (note == null) {
                     call.respond(HttpStatusCode.NotFound, ErrorResponse("Note not found."))
-                    return@get
+                    return
                 }
                 call.respond(
                     WebNoteDetailDto(
@@ -271,41 +258,37 @@ class WebUiServer(
                 )
             }
 
-            post("/api/note") {
-                if (!requireAuth(call)) return@post
+            "POST" to "/api/note" -> {
+                if (!requireAuth(call)) return
                 val body = call.receiveText()
-                if (body.length > MAX_BODY_BYTES) {
-                    call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large."))
-                    return@post
-                }
                 val handler = writeHandler
                 if (handler == null) {
                     call.respond(
                         HttpStatusCode.ServiceUnavailable,
                         ErrorResponse("Elite Memo Pro is not connected.")
                     )
-                    return@post
+                    return
                 }
-                val reply = withContext(Dispatchers.IO) { handler(body) }
+                val reply = handler(body)
                 if (reply == null) {
                     call.respond(
                         HttpStatusCode.ServiceUnavailable,
                         ErrorResponse("Elite Memo Pro did not answer.")
                     )
-                    return@post
+                    return
                 }
                 if (reply.startsWith(WebUiWriteBridge.ERROR_PREFIX)) {
                     call.respond(
                         HttpStatusCode.Conflict,
                         ErrorResponse(reply.removePrefix(WebUiWriteBridge.ERROR_PREFIX))
                     )
-                    return@post
+                    return
                 }
                 call.respondText(reply, ContentType.Application.Json, HttpStatusCode.OK)
             }
 
-            post("/api/title") {
-                if (!requireAuth(call)) return@post
+            "POST" to "/api/title" -> {
+                if (!requireAuth(call)) return
                 val raw = call.receiveText()
                 val payload = runCatching {
                     jsonCodec.decodeFromString(TitleUpdateRequest.serializer(), raw)
@@ -316,11 +299,9 @@ class WebUiServer(
                     payload.title.trim().length > MAX_TITLE_LENGTH
                 ) {
                     call.respond(HttpStatusCode.BadRequest, ErrorResponse("Invalid title payload."))
-                    return@post
+                    return
                 }
-                val saved = withContext(Dispatchers.IO) {
-                    store.updateTitle(payload.id, payload.title.trim())
-                }
+                val saved = store.updateTitle(payload.id, payload.title.trim())
                 call.respondText(
                     "{}",
                     ContentType.Application.Json,
@@ -328,52 +309,38 @@ class WebUiServer(
                 )
             }
 
-            // Static assets pushed by the main app. Certificate setup page stays public.
-            get("/") {
-                if (!isSignedIn(call)) {
+            else -> {
+                if (call.request.method != "GET") {
+                    call.respondText("Not found", status = HttpStatusCode.NotFound)
+                    return
+                }
+                val name = path.trimStart('/').ifEmpty { WebUiAssets.INDEX }
+                if (name !in PUBLIC_ASSETS && !isSignedIn(call)) {
                     call.respondRedirect("/login", permanent = false)
-                    return@get
+                } else {
+                    serveAsset(call, name)
                 }
-                serveAsset(call, WebUiAssets.INDEX)
-            }
-
-            get("/{path...}") {
-                val segments = call.parameters.getAll("path").orEmpty()
-                val path = segments.joinToString("/").trimStart('/')
-                if (path.isEmpty()) {
-                    if (!isSignedIn(call)) {
-                        call.respondRedirect("/login", permanent = false)
-                        return@get
-                    }
-                    serveAsset(call, WebUiAssets.INDEX)
-                    return@get
-                }
-                if (!PUBLIC_ASSETS.contains(path) && !isSignedIn(call)) {
-                    call.respondRedirect("/login", permanent = false)
-                    return@get
-                }
-                serveAsset(call, path)
             }
         }
     }
 
-    private suspend fun serveAsset(call: ApplicationCall, name: String) {
+    private fun serveAsset(call: Exchange, name: String) {
         val bytes = assets.get(name)
-        if (bytes == null) {
-            call.respondText("Not found", status = HttpStatusCode.NotFound)
-        } else {
-            call.respondBytes(bytes, contentTypeFor(name), HttpStatusCode.OK)
+        when {
+            bytes != null -> call.respondBytes(bytes, contentTypeFor(name), HttpStatusCode.OK)
+            name == CERT_PAGE -> call.respondText(WebUiHtml.certificateSetupPage(), ContentType.Text.Html)
+            else -> call.respondText("Not found", status = HttpStatusCode.NotFound)
         }
     }
 
-    private suspend fun requireAuth(call: ApplicationCall): Boolean {
+    private fun requireAuth(call: Exchange): Boolean {
         if (isSignedIn(call)) return true
         call.respond(HttpStatusCode.Unauthorized, ErrorResponse("Authentication required."))
         return false
     }
 
-    private fun isSignedIn(call: ApplicationCall): Boolean {
-        val token = call.request.cookies[COOKIE_NAME] ?: return false
+    private fun isSignedIn(call: Exchange): Boolean {
+        val token = call.cookies[COOKIE_NAME] ?: return false
         val expiry = sessions[token] ?: return false
         if (expiry < System.currentTimeMillis()) {
             sessions.remove(token)
@@ -402,6 +369,66 @@ class WebUiServer(
         else -> ContentType.Text.Html
     }
 
+    private class BodyTooLarge : IOException()
+
+    private inner class Exchange(val request: ClassicHttpRequest, private val response: ClassicHttpResponse) {
+        val cookies by lazy {
+            parseClientCookiesHeader(request.getHeaders(HttpHeaders.Cookie).joinToString("; ") { it.value })
+        }
+        var bodyRead = false
+            private set
+
+        fun receiveParameters() = parseQueryString(receiveText())
+
+        fun receiveText(): String {
+            val entity = request.entity ?: return ""
+            if (entity.contentLength > MAX_BODY_BYTES) throw BodyTooLarge()
+            val buffer = ByteArray(8192)
+            val bytes = ByteArrayOutputStream()
+            val input = entity.content
+            while (true) {
+                // Read at most one byte beyond the limit, including with chunked encoding.
+                val read = input.read(buffer, 0, minOf(buffer.size, MAX_BODY_BYTES - bytes.size() + 1))
+                if (read == -1) break
+                if (read > MAX_BODY_BYTES - bytes.size()) throw BodyTooLarge()
+                bytes.write(buffer, 0, read)
+            }
+            bodyRead = true
+            val charset = entity.contentType?.let { EntityContentType.parse(it).charset } ?: Charsets.UTF_8
+            return bytes.toString(charset.name())
+        }
+
+        fun header(name: String, value: String) { response.setHeader(name, value) }
+
+        fun setCookie(cookie: Cookie) {
+            response.addHeader(HttpHeaders.SetCookie, renderSetCookieHeader(cookie))
+        }
+
+        fun respondRedirect(location: String, permanent: Boolean) {
+            header(HttpHeaders.Location, location)
+            response.code = if (permanent) HttpStatusCode.MovedPermanently.value else HttpStatusCode.Found.value
+        }
+
+        inline fun <reified T> respond(status: HttpStatusCode, value: T) {
+            respondText(jsonCodec.encodeToString(value), ContentType.Application.Json, status)
+        }
+
+        inline fun <reified T> respond(value: T) = respond(HttpStatusCode.OK, value)
+
+        fun respondText(
+            value: String,
+            type: ContentType = ContentType.Text.Plain,
+            status: HttpStatusCode = HttpStatusCode.OK
+        ) {
+            respondBytes(value.toByteArray(Charsets.UTF_8), type.withParameter("charset", "UTF-8"), status)
+        }
+
+        fun respondBytes(value: ByteArray, type: ContentType, status: HttpStatusCode) {
+            response.code = status.value
+            response.entity = ByteArrayEntity(value, EntityContentType.parse(type.toString()))
+        }
+    }
+
     private fun holdWakeLock() {
         if (wakeLock != null) return
         val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
@@ -424,14 +451,12 @@ class WebUiServer(
         const val COOKIE_NAME = "sid"
         const val SESSION_LIFETIME_MS = 12L * 60L * 60L * 1_000L
         const val SESSION_MAX_AGE_SECONDS = 12 * 60 * 60
-        const val CONNECTION_IDLE_SECONDS = 45
-        const val GRACE_PERIOD_MS = 500L
-        const val STOP_TIMEOUT_MS = 1_500L
         const val PORT_ATTEMPTS = 6
         const val MAX_PORT = 65_535
         const val MAX_BODY_BYTES = 64 * 1_024
         const val MAX_TITLE_LENGTH = 200
         const val PREVIEW_LENGTH = 180
-        val PUBLIC_ASSETS = setOf("cert.html", "css/tokens.css")
+        const val CERT_PAGE = "cert.html"
+        val PUBLIC_ASSETS = setOf(CERT_PAGE, "css/tokens.css")
     }
 }
