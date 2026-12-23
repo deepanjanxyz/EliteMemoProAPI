@@ -17,7 +17,7 @@ buildscript {
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
         // Same R8 as the notes app: the one bundled with AGP does not always produce the
         // same dex from identical inputs, which is what reproducibility checks compare.
-        classpath("com.android.tools:r8:9.6.1")
+        classpath("com.android.tools:r8:9.6.3")
     }
 }
 
