@@ -1,8 +1,37 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("notepad.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val localProperties = Properties().apply {
+    val localPropFile = projectDir.resolve("local.properties")
+    if (localPropFile.isFile) {
+        FileInputStream(localPropFile).use { load(it) }
+    }
+}
+
+val envProperties = Properties().apply {
+    val envFile = projectDir.resolve(".env")
+    if (envFile.isFile) {
+        envFile.forEachLine { line ->
+            val trimmed = line.trim()
+            if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && trimmed.contains("=")) {
+                val parts = trimmed.split("=", limit = 2)
+                put(parts[0].trim(), parts[1].trim().removeSurrounding("\"").removeSurrounding("'"))
+            }
+        }
+    }
+}
+
+fun findConfig(key: String): String? = sequenceOf(
+    envProperties.getProperty(key),
+    localProperties.getProperty(key),
+    System.getenv(key)
+).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
 
 val ktorVersion = "3.6.0"
 val coroutinesVersion = "1.11.0"
@@ -17,6 +46,26 @@ android {
         targetSdk = 37
         versionCode = 19
         versionName = "1.3.0-alpha01"
+    }
+
+    val releaseKeystore = projectDir.resolve("keystore.jks")
+    val expectedKeystore = projectDir.canonicalFile.resolve("keystore.jks")
+    val keystoreIsValid = releaseKeystore.isFile && releaseKeystore.canonicalFile == expectedKeystore
+    val releaseStorePass = findConfig("KEYSTORE_PASSWORD")
+    val releaseAlias = findConfig("KEY_ALIAS")
+    val releaseKeyPass = findConfig("KEY_PASSWORD")
+    val hasReleaseSigning = keystoreIsValid && releaseStorePass != null &&
+        releaseAlias != null && releaseKeyPass != null
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = releaseStorePass
+                keyAlias = releaseAlias
+                keyPassword = releaseKeyPass
+            }
+        }
     }
 
     compileOptions {
@@ -35,6 +84,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
