@@ -108,11 +108,17 @@ class CoreBridgeService : Service() {
                                 android.content.pm.PackageManager.PERMISSION_GRANTED
                             if (!granted) {
                                 JSONObject().put("error", "permission").toString()
-                            } else if (AudioRecorder.start(this@CoreBridgeService)) {
-                                AudioRecordingService.start(this@CoreBridgeService)
-                                JSONObject().put("recording", true).toString()
                             } else {
-                                JSONObject().put("error", "The microphone could not start.").toString()
+                                val reason = AudioRecordingService.startAndAwait(this@CoreBridgeService)
+                                if (reason == null) {
+                                    JSONObject().put("recording", true).toString()
+                                } else {
+                                    try {
+                                        AudioRecordingService.stop(this@CoreBridgeService)
+                                    } catch (_: Exception) {
+                                    }
+                                    JSONObject().put("error", reason).toString()
+                                }
                             }
                         }
 

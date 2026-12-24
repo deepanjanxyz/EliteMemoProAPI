@@ -197,6 +197,20 @@ class WebUiTls(context: Context) {
      * Supported Android certificate installation intent using [KeyChain.createInstallIntent].
      * Must be launched from a visible Activity.
      */
+    /**
+     * Explicitly regenerates the persistent Root CA and server leaf certificate.
+     * Normally the existing CA is reused until it expires.
+     */
+    @Synchronized
+    fun renewCertificate(httpsActive: Boolean): CertificateStatusDto {
+        if (caStoreFile.exists()) caStoreFile.delete()
+        if (serverStoreFile.exists()) serverStoreFile.delete()
+        val now = System.currentTimeMillis()
+        loadOrCreateCa(password().toCharArray(), now)
+        serverKeyStore()
+        return status(httpsActive)
+    }
+
     @Synchronized
     fun createInstallIntent(): Intent = KeyChain.createInstallIntent().apply {
         putExtra(KeyChain.EXTRA_CERTIFICATE, certificateDer())

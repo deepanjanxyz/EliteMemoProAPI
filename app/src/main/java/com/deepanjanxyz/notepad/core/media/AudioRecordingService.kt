@@ -8,6 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Foreground service keeping voice recording alive if the editor screen is closed or interrupted.
@@ -18,14 +21,39 @@ class AudioRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, notification())
-        if (!AudioRecorder.isRecording) {
-            val started = AudioRecorder.start(this)
-            if (!started) {
-                stopSelf()
-                return START_NOT_STICKY
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification())
             }
+        } catch (exception: Exception) {
+            android.util.Log.w("AudioRecordingService", "Could not enter foreground.", exception)
+            lastResult = "Could not start recording service: ${exception.message ?: exception.javaClass.simpleName}"
+            pendingStart.getAndSet(null)?.countDown()
+            stopSelf()
+            return START_NOT_STICKY
         }
+
+        if (AudioRecorder.isRecording) {
+            lastResult = null
+            pendingStart.getAndSet(null)?.countDown()
+            return START_STICKY
+        }
+
+        val serviceRef = this
+        Thread({
+            val reason = AudioRecorder.startWithReason(serviceRef)
+            lastResult = reason
+            pendingStart.getAndSet(null)?.countDown()
+            if (reason != null) {
+                serviceRef.stopSelf()
+            }
+        }, "EliteMemoAudioStart").start()
         return START_STICKY
     }
 
@@ -61,12 +89,45 @@ class AudioRecordingService : Service() {
         private const val CHANNEL_ID = "voice"
         private const val NOTIFICATION_ID = 42
 
+        private val pendingStart = AtomicReference<CountDownLatch?>(null)
+
+        @Volatile
+        private var lastResult: String? = null
+
         fun start(context: Context) {
             val intent = Intent(context, AudioRecordingService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
+            }
+        }
+
+        /**
+         * Starts the microphone foreground service and waits for it to enter foreground and
+         * open AudioRecord. Returns null on success or a descriptive failure reason.
+         */
+        fun startAndAwait(context: Context, timeoutMs: Long = 4_000L): String? {
+            if (AudioRecorder.isRecording) return null
+            val latch = CountDownLatch(1)
+            pendingStart.getAndSet(latch)?.countDown()
+            lastResult = null
+            try {
+                start(context)
+            } catch (exception: Exception) {
+                pendingStart.compareAndSet(latch, null)
+                return AudioRecorder.startWithReason(context)
+            }
+            val completed = try {
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                false
+            }
+            pendingStart.compareAndSet(latch, null)
+            return when {
+                completed -> lastResult
+                AudioRecorder.isRecording -> null
+                else -> "The microphone timed out while starting."
             }
         }
 

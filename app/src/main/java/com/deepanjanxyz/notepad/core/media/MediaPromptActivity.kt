@@ -174,7 +174,15 @@ class MediaPromptActivity : Activity() {
             startRecording()
             return
         }
-        reply(JSONObject().put("granted", granted).toString())
+        val requested = permissions.firstOrNull() ?: permission
+        val permanentlyDenied = !granted && requested != null &&
+            !shouldShowRequestPermissionRationale(requested)
+        reply(
+            JSONObject()
+                .put("granted", granted)
+                .put("permanentlyDenied", permanentlyDenied)
+                .toString()
+        )
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -206,6 +206,10 @@ class WebUiServer(
                 call.respond(certificateStatus())
             }
 
+            "POST" to "/api/cert/renew" -> {
+                call.respond(tls.renewCertificate(httpsActive = running))
+            }
+
             "GET" to "/api/health" -> {
                 call.respond(
                     HealthResponse(

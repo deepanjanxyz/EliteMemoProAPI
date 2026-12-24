@@ -11,8 +11,8 @@ import com.deepanjanxyz.notepad.core.domain.ipc.InstallPolicy
 import java.io.File
 import java.io.IOException
 import java.net.URL
+import java.net.URLDecoder
 import java.security.MessageDigest
-import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
 
 /** One step of an install, streamed back to Elite Memo Pro while the download runs. */
@@ -52,7 +52,7 @@ class ReleaseInstaller(context: Context) {
         }
         val apk = download(uri.toString(), InstallPolicy.fileNameFor(versionLabel), onProgress)
         onProgress(InstallProgress("verifying", apk.length(), apk.length(), apk.absolutePath))
-        verifyAgainstManifest(apk, uri.toString())
+        verifyRelease(apk, uri.toString())
         verifySignedByReleaseCertificate(apk)
         onProgress(InstallProgress("ready", apk.length(), apk.length(), apk.absolutePath))
         val contentUri = FileProvider.getUriForFile(
@@ -68,50 +68,86 @@ class ReleaseInstaller(context: Context) {
     }
 
     /**
-     * Checks the download against the release's own manifest before anything else: the sha256
-     * catches a truncated or corrupted file, and the versionCode stops a downgrade from being
-     * installed over a newer build.
+     * Checks the downloaded APK against the release's SHA256SUMS file and its own
+     * versionCode before launching the system installer.
      */
     @Suppress("DEPRECATION")
-    private fun verifyAgainstManifest(apk: File, apkUrl: String) {
-        val manifest = fetchManifest(apkUrl) ?: return
-        val entry = findEntry(manifest, apk.name) ?: return
-        val expected = entry.optString("sha256")
-        if (expected.isNotEmpty()) {
+    private fun verifyRelease(apk: File, apkUrl: String) {
+        val assetName = assetFileNameFromUrl(apkUrl)
+        val expected = fetchExpectedSha256(apkUrl, assetName)
+        if (expected != null) {
             val actual = sha256Of(apk)
             if (!actual.equals(expected, ignoreCase = true)) {
                 apk.delete()
-                throw IOException("The download did not match the release hash.")
+                throw IOException("The download did not match the SHA256SUMS checksum.")
             }
         }
-        val incoming = entry.optInt("versionCode", 0)
-        val installed = runCatching {
-            appContext.packageManager.getPackageInfo(TARGET_PACKAGE, 0).versionCode
-        }.getOrDefault(0)
-        if (incoming > 0 && installed > 0 && incoming <= installed) {
+        val incoming = archiveVersionCode(apk)
+        val installed = installedVersionCode(TARGET_PACKAGE)
+        if (incoming > 0L && installed > 0L && incoming <= installed) {
             apk.delete()
             throw IOException("That build is not newer than the one installed.")
         }
     }
 
-    private fun fetchManifest(apkUrl: String): JSONObject? = runCatching {
-        val manifestUrl = apkUrl.substringBeforeLast('/') + "/" + MANIFEST_NAME
-        val connection = URL(manifestUrl).openConnection() as HttpsURLConnection
+    private fun assetFileNameFromUrl(apkUrl: String): String {
+        val raw = apkUrl.substringAfterLast('/').substringBefore('?')
+        return runCatching { URLDecoder.decode(raw, Charsets.UTF_8.name()) }.getOrDefault(raw)
+    }
+
+    private fun fetchExpectedSha256(apkUrl: String, assetName: String): String? = runCatching {
+        val sumsUrl = apkUrl.substringBeforeLast('/') + "/" + CHECKSUMS_NAME
+        val connection = URL(sumsUrl).openConnection() as HttpsURLConnection
         connection.connectTimeout = TIMEOUT_MS
         connection.readTimeout = TIMEOUT_MS
+        connection.instanceFollowRedirects = true
         connection.requestMethod = "GET"
-        val body = connection.inputStream.bufferedReader().use { it.readText() }
-        connection.disconnect()
-        JSONObject(body)
+        try {
+            if (connection.responseCode !in 200..299) return@runCatching null
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            parseSha256Sums(body, assetName)
+        } finally {
+            connection.disconnect()
+        }
     }.getOrNull()
 
-    private fun findEntry(manifest: JSONObject, fileName: String): JSONObject? {
-        listOf("app", "api").forEach { key ->
-            val entry = manifest.optJSONObject(key) ?: return@forEach
-            if (entry.optString("file") == fileName) return entry
+    private fun parseSha256Sums(body: String, assetName: String): String? {
+        val target = assetName.removePrefix("./")
+        for (rawLine in body.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val parts = line.split(Regex("\\s+"), limit = 2)
+            if (parts.size < 2) continue
+            val hash = parts[0].trim()
+            val file = parts[1].trim().removePrefix("*").removePrefix("./")
+            if (hash.length == 64 && hash.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+                if (file == target || file.equals(target, ignoreCase = true)) {
+                    return hash
+                }
+            }
         }
         return null
     }
+
+    @Suppress("DEPRECATION")
+    private fun archiveVersionCode(apk: File): Long {
+        val info = appContext.packageManager.getPackageArchiveInfo(apk.absolutePath, 0) ?: return 0L
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedVersionCode(packageName: String): Long = runCatching {
+        val info = appContext.packageManager.getPackageInfo(packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+    }.getOrDefault(0L)
 
     private fun sha256Of(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -244,5 +280,5 @@ class ReleaseInstaller(context: Context) {
 }
 
 private const val TARGET_PACKAGE = "com.deepanjanxyz.notepad"
-private const val MANIFEST_NAME = "update.json"
+private const val CHECKSUMS_NAME = "SHA256SUMS"
 private const val TIMEOUT_MS = 15_000
