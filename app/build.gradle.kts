@@ -68,7 +68,7 @@ dependencies {
 
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // HttpCore 5.4+ uses jdk.net socket options that are unavailable on Android.
-    implementation("org.apache.httpcomponents.core5:httpcore5:5.3.6")
+    implementation("org.apache.httpcomponents.core5:httpcore5:5.5.1")
     implementation("io.ktor:ktor-http:$ktorVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion")
