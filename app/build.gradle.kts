@@ -1,7 +1,13 @@
 plugins {
     id("notepad.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val ktorVersion = "3.6.0"
+val coroutinesVersion = "1.11.0"
+val serializationVersion = "1.8.1"
+val kotlinxHtmlVersion = "0.12.0"
 
 android {
     namespace = "com.deepanjanxyz.notepad.core"
@@ -13,6 +19,11 @@ android {
         versionName = "1.3.0-alpha01"
     }
 
+    compileOptions {
+        // HttpCore uses java.time for HTTP dates on every response.
+        isCoreLibraryDesugaringEnabled = true
+    }
+
     buildFeatures {
         compose = true
     }
@@ -20,7 +31,22 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/INDEX.LIST",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE.md",
+                "META-INF/LICENSE-notice.md"
+            )
         }
     }
 }
@@ -39,4 +65,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // HttpCore 5.4+ uses jdk.net socket options that are unavailable on Android.
+    implementation("org.apache.httpcomponents.core5:httpcore5:5.3.6")
+    implementation("io.ktor:ktor-http:$ktorVersion")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:$serializationVersion")
+    implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:$kotlinxHtmlVersion")
 }

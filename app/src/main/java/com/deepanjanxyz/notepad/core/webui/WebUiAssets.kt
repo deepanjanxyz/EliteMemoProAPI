@@ -7,8 +7,8 @@ import org.json.JSONObject
 /**
  * The web UI files, as pushed by Elite Memo Pro.
  *
- * The companion never ships a page of its own: it holds whatever bundle the app last sent and
- * serves it. That is what keeps this app frozen while the UI keeps changing.
+ * The workspace serves the bundle the app last sent, so it can update independently.
+ * The server supplies its own sign-in page and a certificate setup fallback.
  */
 class WebUiAssets {
     private val lock = Any()
