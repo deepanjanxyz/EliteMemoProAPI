@@ -373,6 +373,21 @@ object AudioRecorder {
                 try { muxer.stop() } catch (_: Exception) {}
             }
             try { muxer.release() } catch (_: Exception) {}
+            // Preserve captured audio even if the OS revoked mic permission or killed the stream.
+            val capturedFile = currentFile
+            if (capturedFile != null && capturedFile.isFile && capturedFile.length() > 0L) {
+                val elapsed = activeDurationMs + if (pausedFlag.get()) {
+                    0L
+                } else {
+                    SystemClock.elapsedRealtime() - activeSinceMs
+                }
+                val snapshotPeaks = synchronized(peakLock) { peaks.toList() }
+                lastCompleted = CompletedRecording(
+                    file = capturedFile,
+                    durationMs = elapsed.coerceAtLeast(0L),
+                    peaks = snapshotPeaks
+                )
+            }
             abandonAudioFocus()
             lastStopFinishedMs = SystemClock.elapsedRealtime()
         }

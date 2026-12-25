@@ -127,7 +127,7 @@ class WebUiServer(
         try {
             route(call)
         } catch (_: BodyTooLarge) {
-            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large."))
+            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("Request too large (max ${MAX_BODY_BYTES / (1024 * 1024)} MB)."))
         } catch (_: IOException) {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("Could not read request body."))
         } catch (_: URISyntaxException) {
@@ -264,7 +264,7 @@ class WebUiServer(
 
             "POST" to "/api/note" -> {
                 if (!requireAuth(call)) return
-                val body = call.receiveText()
+                val body = offloadUploadedAudioToUri(call.receiveText())
                 val handler = writeHandler
                 if (handler == null) {
                     call.respond(
@@ -448,6 +448,44 @@ class WebUiServer(
         wakeLock = null
     }
 
+
+    /** Moves base64 browser audio into a FileProvider URI so Binder never hits its ~1 MB limit. */
+    private fun offloadUploadedAudioToUri(rawBody: String): String {
+        if (!rawBody.contains("\"save_audio\"") || !rawBody.contains("\"audioBase64\"")) {
+            return rawBody
+        }
+        return runCatching {
+            val json = org.json.JSONObject(rawBody)
+            if (json.optString("action") != "save_audio") return rawBody
+            val base64 = json.optString("audioBase64")
+            if (base64.isBlank()) return rawBody
+            val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            if (bytes.isEmpty()) return rawBody
+            val mime = json.optString("audioMime").lowercase()
+            val ext = when {
+                mime.contains("wav") -> "wav"
+                mime.contains("webm") -> "webm"
+                mime.contains("ogg") -> "ogg"
+                else -> "m4a"
+            }
+            val file = java.io.File(context.cacheDir, "web-audio-${System.currentTimeMillis()}.$ext")
+            file.writeBytes(bytes)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.captures",
+                file
+            )
+            context.grantUriPermission(
+                "com.deepanjanxyz.notepad",
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            json.remove("audioBase64")
+            json.put("audioUri", uri.toString())
+            json.toString()
+        }.getOrDefault(rawBody)
+    }
+
     private companion object {
         const val BIND_HOST = "0.0.0.0"
         const val CERT_DER_MIME = "application/x-x509-ca-cert"
@@ -457,7 +495,7 @@ class WebUiServer(
         const val SESSION_MAX_AGE_SECONDS = 12 * 60 * 60
         const val PORT_ATTEMPTS = 6
         const val MAX_PORT = 65_535
-        const val MAX_BODY_BYTES = 64 * 1_024
+        const val MAX_BODY_BYTES = 4 * 1_024 * 1_024
         const val MAX_TITLE_LENGTH = 200
         const val PREVIEW_LENGTH = 180
         const val CERT_PAGE = "cert.html"

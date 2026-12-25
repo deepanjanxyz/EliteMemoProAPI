@@ -125,8 +125,12 @@ class CoreBridgeService : Service() {
                         "audio.stop" -> {
                             val completed = AudioRecorder.stopWithDetails()
                             AudioRecordingService.stop(this@CoreBridgeService)
+                            val hasMicPermission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
                             if (completed == null) {
-                                JSONObject().put("error", "Nothing was recorded.").toString()
+                                JSONObject()
+                                    .put("error", if (!hasMicPermission) "permission_revoked" else "Nothing was recorded.")
+                                    .toString()
                             } else {
                                 val uri = androidx.core.content.FileProvider.getUriForFile(
                                     this@CoreBridgeService,
@@ -146,6 +150,9 @@ class CoreBridgeService : Service() {
                                     .put("bytes", completed.file.length())
                                     .put("durationMs", completed.durationMs)
                                     .put("peaks", peaksArray)
+                                    .apply {
+                                        if (!hasMicPermission) put("warning", "permission_revoked")
+                                    }
                                     .toString()
                             }
                         }
@@ -159,12 +166,15 @@ class CoreBridgeService : Service() {
                             .toString()
 
                         "audio.level" -> {
+                            val hasMicPermission = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
                             val amp = AudioRecorder.level()
                             JSONObject()
                                 .put("level", amp)
                                 .put("normalized", (amp / 32_767f).coerceIn(0f, 1f).toDouble())
                                 .put("recording", AudioRecorder.isRecording)
                                 .put("paused", AudioRecorder.isPaused)
+                                .put("permission", hasMicPermission)
                                 .toString()
                         }
 
@@ -300,6 +310,27 @@ class CoreBridgeService : Service() {
                         return
                     }
                     replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(url))
+                }
+
+                ACTION_STATUS -> {
+                    if (webServer.isRunning) {
+                        webNotes.editEnabled = true
+                        webNotes.onTitleEdit = { noteId, title -> forwardTitleEdit(session, noteId, title) }
+                        webServer.writeHandler = { p -> forwardWrite(session, p) }
+                    }
+                    val liveUrl = if (webServer.isRunning) webServer.address() else ""
+                    replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(liveUrl))
+                }
+
+                ACTION_UPDATE_NOTES -> {
+                    webNotes.replaceAll(payload.optString("notes"))
+                    if (webServer.isRunning) {
+                        webNotes.editEnabled = true
+                        webNotes.onTitleEdit = { noteId, title -> forwardTitleEdit(session, noteId, title) }
+                        webServer.writeHandler = { p -> forwardWrite(session, p) }
+                    }
+                    val liveUrl = if (webServer.isRunning) webServer.address() else ""
+                    replyCapability(session, name, validRequestId, STATUS_OK, statusPayload(liveUrl))
                 }
 
                 ACTION_STOP -> {
@@ -555,6 +586,10 @@ class CoreBridgeService : Service() {
         val certStatus = webServer.certificateStatus()
         return JSONObject()
             .put("url", url)
+            .put("running", webServer.isRunning)
+            .put("hasPassword", webCredentials.hasPassword())
+            .put("port", webCredentials.port())
+            .put("assetsLoaded", webAssets.has(WebUiAssets.INDEX))
             .put("notes", webNotes.size)
             .put("fingerprint", certStatus.fingerprint)
             .put("httpsActive", certStatus.httpsActive)
@@ -623,5 +658,7 @@ class CoreBridgeService : Service() {
         const val ACTION_SHARE = "share"
         const val ACTION_START = "start"
         const val ACTION_STOP = "stop"
+        const val ACTION_STATUS = "status"
+        const val ACTION_UPDATE_NOTES = "update_notes"
     }
 }

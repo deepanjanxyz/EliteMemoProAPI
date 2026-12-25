@@ -50,6 +50,7 @@ class MediaPromptActivity : Activity() {
             KIND_PHOTO -> launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE), CAPTURE_REQUEST)
             KIND_VIDEO -> launch(Intent(MediaStore.ACTION_VIDEO_CAPTURE), CAPTURE_REQUEST)
             KIND_AUDIO -> startRecording()
+            KIND_START_AUDIO -> startForegroundAudioService()
             else -> reply(JSONObject().put("error", "Unknown capture kind.").toString())
         }
     }
@@ -105,10 +106,10 @@ class MediaPromptActivity : Activity() {
                 // The grant can land while this block is still queued. A plain permission
                 // request answers with the grant, but an audio request still has to record,
                 // otherwise the caller is told it may record and never gets a file.
-                if (kind == KIND_PERMISSION) {
-                    reply(JSONObject().put("granted", true).toString())
-                } else {
-                    startRecording()
+                when (kind) {
+                    KIND_PERMISSION -> reply(JSONObject().put("granted", true).toString())
+                    KIND_START_AUDIO -> startForegroundAudioService()
+                    else -> startRecording()
                 }
             } else {
                 requestPermissions(arrayOf(name), PERMISSION_REQUEST)
@@ -150,6 +151,40 @@ class MediaPromptActivity : Activity() {
         window.decorView.postDelayed({ stopRecording() }, durationMs)
     }
 
+    private fun startForegroundAudioService() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissionNow(android.Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        window.decorView.post {
+            if (isFinishing || isDestroyed) return@post
+            Thread({
+                val reason = AudioRecordingService.startAndAwait(this)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (reason == null) {
+                        reply(
+                            JSONObject()
+                                .put("granted", true)
+                                .put("recording", true)
+                                .toString()
+                        )
+                    } else {
+                        reply(
+                            JSONObject()
+                                .put("granted", true)
+                                .put("recording", false)
+                                .put("error", reason)
+                                .toString()
+                        )
+                    }
+                }
+            }, "EliteMemoStartAudioFg").start()
+        }
+    }
+
     private fun stopRecording() {
         val media = recorder ?: return
         recorder = null
@@ -172,6 +207,10 @@ class MediaPromptActivity : Activity() {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         if (kind == KIND_AUDIO && granted) {
             startRecording()
+            return
+        }
+        if (kind == KIND_START_AUDIO && granted) {
+            startForegroundAudioService()
             return
         }
         val requested = permissions.firstOrNull() ?: permission
@@ -265,11 +304,13 @@ class MediaPromptActivity : Activity() {
         }
     }.getOrNull()
 
+    @Suppress("DEPRECATION")
     private fun reply(payload: String) {
         releaseWakeLock()
         if (requestId.isNotEmpty()) MediaBridge.complete(requestId, payload)
         setResult(RESULT_OK, Intent().putExtra(RESULT_PAYLOAD, payload))
         finish()
+        overridePendingTransition(0, 0)
     }
 
     override fun onDestroy() {
@@ -293,6 +334,7 @@ class MediaPromptActivity : Activity() {
         const val KIND_PHOTO = "photo"
         const val KIND_VIDEO = "video"
         const val KIND_AUDIO = "audio"
+        const val KIND_START_AUDIO = "start_audio"
         const val KIND_BATTERY = "battery"
         const val RESULT_PAYLOAD = "payload"
         private const val PERMISSION_REQUEST = 41
