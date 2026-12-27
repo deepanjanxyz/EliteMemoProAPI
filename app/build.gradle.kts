@@ -33,7 +33,7 @@ fun findConfig(key: String): String? = sequenceOf(
     System.getenv(key)
 ).mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.firstOrNull()
 
-val ktorVersion = "3.6.0"
+val ktorVersion = "3.6.3"
 val coroutinesVersion = "1.11.0"
 val serializationVersion = "1.8.1"
 val kotlinxHtmlVersion = "0.12.0"
