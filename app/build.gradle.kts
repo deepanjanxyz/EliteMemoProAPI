@@ -44,8 +44,8 @@ android {
     defaultConfig {
         applicationId = "com.deepanjanxyz.notepad.core"
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.3.0-alpha01"
+        versionCode = 20
+        versionName = "1.3.0-beta01"
     }
 
     val releaseKeystore = projectDir.resolve("keystore.jks")

@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.3.0-beta01 (versionCode 20) — beta
+
+**Code:** [main](https://github.com/deepanjanxyz/EliteMemoProAPI/tree/main)
+**Main app:** [Elite Memo Pro 1.3.0-beta01](https://github.com/deepanjanxyz/notepad/releases/tag/v1.3.0-beta01)
+**Release:** [both APKs](https://github.com/deepanjanxyz/EliteMemoProAPI/releases/latest)
+
+### Recording
+- **AudioRecord with an AAC pipeline**: recordings keep their timing and survive the screen going off.
+- **Clearer permission prompts**: the prompt explains what is asked before asking, and a denied grant no longer blocks the rest of the flow.
+
+### Installer and browser
+- **SHA256SUMS is checked** before an APK is installed, and TLS certificate handling is tighter.
+- **Bodies up to 4 MB** are accepted, with larger ones offloaded to a URI.
+- **Live status and sync actions**, plus a stop button in the notification.
+
 ## v1.3.0-alpha01 (versionCode 19) — first alpha
 
 **Code:** [main](https://github.com/deepanjanxyz/EliteMemoProAPI/tree/main)

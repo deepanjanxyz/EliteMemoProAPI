@@ -1,0 +1,5 @@
+- The recorder now runs on AudioRecord with an AAC pipeline, so a recording keeps its timing and survives the screen going off.
+- Permission prompts explain what is asked before asking, and a denied grant no longer blocks the rest of the flow.
+- The installer checks SHA256SUMS before installing, and TLS certificate handling is tighter.
+- The browser page accepts bodies up to 4 MB, offloading larger ones to a URI.
+- Live status and sync actions, plus a stop button in the notification.
