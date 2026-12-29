@@ -428,8 +428,12 @@ class WebUiServer(
         }
 
         fun respondBytes(value: ByteArray, type: ContentType, status: HttpStatusCode) {
+            val contentTypeValue = type.toString()
             response.code = status.value
-            response.entity = ByteArrayEntity(value, EntityContentType.parse(type.toString()))
+            // Set the header explicitly so minified release builds never drop Content-Type
+            // under X-Content-Type-Options: nosniff.
+            header(HttpHeaders.ContentType, contentTypeValue)
+            response.entity = ByteArrayEntity(value, EntityContentType.parse(contentTypeValue))
         }
     }
 

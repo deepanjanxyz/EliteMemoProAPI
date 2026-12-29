@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.0-beta02 (versionCode 21)
+
+- **Fixed raw HTML in release builds:** explicitly sets the HTTP `Content-Type` header on every browser response so pages render as UTF-8 HTML instead of plain text under `X-Content-Type-Options: nosniff`.
+- **Release shrinker keep rules:** keeps the HTTP `ContentType` and response header classes in release builds so minification cannot drop or alter response headers.
+
 ## v1.3.0-beta01 (versionCode 20) — beta
 
 **Code:** [main](https://github.com/deepanjanxyz/EliteMemoProAPI/tree/main)

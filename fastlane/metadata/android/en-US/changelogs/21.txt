@@ -1,0 +1,3 @@
+- Fixed browser view showing raw HTML source and broken characters on minified release builds.
+- Explicitly set the HTTP Content-Type header with UTF-8 charset on every web UI response.
+- Added keep rules for HTTP header and content-type classes in release builds.
