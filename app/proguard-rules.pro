@@ -20,3 +20,10 @@
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
+
+# Preserve HTTP core header/content-type handling in minified release builds
+-keep class org.apache.hc.core5.http.ContentType { *; }
+-keep class org.apache.hc.core5.http.protocol.ResponseContent { *; }
+-keep class org.apache.hc.core5.http.message.BasicHeader { *; }
+-keep class io.ktor.http.ContentType { *; }
+-keep class io.ktor.http.ContentType$** { *; }
